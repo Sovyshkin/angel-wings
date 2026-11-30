@@ -1,22 +1,37 @@
 import { defineStore } from 'pinia'
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+
+function initialSeason() {
+  const saved = localStorage.getItem('siteSeason')
+  if (saved === 'winter' || saved === 'default') return saved
+  return import.meta.env.VITE_SITE_SEASON === 'winter' ? 'winter' : 'default'
+}
+
+function applyAppearance(season) {
+  const theme = season === 'winter' ? 'dark' : 'light'
+  localStorage.setItem('theme', theme)
+  document.documentElement.dataset.theme = theme
+  document.documentElement.dataset.season = season
+}
+
+export function initializeAppearance() {
+  applyAppearance(initialSeason())
+}
 
 export const useThemeStore = defineStore('theme', () => {
-  const isDark = ref(localStorage.getItem('theme') !== 'light')
-  
-  function toggle() {
-    isDark.value = !isDark.value
-    localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
-    applyTheme()
+  const isWinter = ref(initialSeason() === 'winter')
+  const isDark = computed(() => isWinter.value)
+
+  function toggleSeason() {
+    isWinter.value = !isWinter.value
   }
-  
-  function applyTheme() {
-    document.documentElement.setAttribute('data-theme', isDark.value ? 'dark' : 'light')
-  }
-  
-  watch(isDark, applyTheme)
-  
-  applyTheme()
-  
-  return { isDark, toggle }
+
+  watch(isWinter, value => {
+    const season = value ? 'winter' : 'default'
+    localStorage.setItem('siteSeason', season)
+    applyAppearance(season)
+  }, { flush: 'sync' })
+
+  initializeAppearance()
+  return { isDark, isWinter, toggleSeason }
 })

@@ -622,7 +622,9 @@
 <script setup>
 import WinterOrnaments from '../components/WinterOrnaments.vue'
 import WinterPlatformDecor from '../components/WinterPlatformDecor.vue'
-const isWinter = import.meta.env.VITE_SITE_SEASON === 'winter'
+import { useThemeStore } from '../store/theme'
+const themeStore = useThemeStore()
+const isWinter = computed(() => themeStore.isWinter)
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useProductStore } from '../store/products'

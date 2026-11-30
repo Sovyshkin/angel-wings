@@ -5,7 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script>
     try {
-      document.documentElement.dataset.theme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark'
+      const savedSeason = localStorage.getItem('siteSeason')
+      const season = savedSeason === 'winter' || savedSeason === 'default'
+        ? savedSeason : ('%VITE_SITE_SEASON%' === 'winter' ? 'winter' : 'default')
+      document.documentElement.dataset.season = season
+      document.documentElement.dataset.theme = season === 'winter' ? 'dark' : 'light'
     } catch (_) {
       document.documentElement.dataset.theme = 'dark'
     }

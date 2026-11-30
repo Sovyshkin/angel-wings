@@ -93,21 +93,8 @@
           <router-link to="/partnership" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/partnership') }" :aria-current="isHeaderNavActive('/partnership') ? 'page' : 'false'">Партнерам</router-link>
         </nav>
         <div class="header__actions">
-          <button class="theme-toggle" @click="themeStore.toggle()" :title="themeStore.isDark ? 'Светлая тема' : 'Тёмная тема'">
-            <svg v-if="themeStore.isDark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="5"/>
-              <line x1="12" y1="1" x2="12" y2="3"/>
-              <line x1="12" y1="21" x2="12" y2="23"/>
-              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/>
-              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/>
-              <line x1="1" y1="12" x2="3" y2="12"/>
-              <line x1="21" y1="12" x2="23" y2="12"/>
-              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/>
-              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-            </svg>
-            <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
-            </svg>
+          <button class="theme-toggle" @click="themeStore.toggleSeason()" :title="seasonSwitchLabel" :aria-label="seasonSwitchLabel" :aria-pressed="isWinterTheme">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17L20.66 7M8 4l4 4 4-4M8 20l4-4 4 4M3 11l5-1-1-5M21 13l-5 1 1 5M3 13l5 1-1 5M21 11l-5-1 1-5"/></svg>
           </button>
 
           <router-link v-if="authStore.isAuthenticated" to="/profile" class="user-btn" :title="authStore.user?.name">
@@ -229,14 +216,9 @@
           Корзина
           <span class="mobile-cart-count" v-if="cartStore.items.length">{{ cartStore.items.length }}</span>
         </router-link>
-        <button class="nav-link theme-link" @click="themeStore.toggle(); closeMobileMenu()">
-          <svg v-if="themeStore.isDark" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/>
-          </svg>
-          <svg v-else width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z"/>
-          </svg>
-          {{ themeStore.isDark ? 'Светлая тема' : 'Тёмная тема' }}
+        <button class="nav-link theme-link" :aria-pressed="isWinterTheme" @click="themeStore.toggleSeason(); closeMobileMenu()">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17L20.66 7M8 4l4 4 4-4M8 20l4-4 4 4M3 11l5-1-1-5M21 13l-5 1 1 5M3 13l5 1-1 5M21 11l-5-1 1-5"/></svg>
+          {{ isWinterTheme ? 'Обычная светлая версия' : 'Новогодняя тёмная версия' }}
         </button>
       </nav>
     </div>
@@ -534,9 +516,10 @@ const cartStore = useCartStore()
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
 const route = useRoute()
-useWinterScrollPhysics(import.meta.env.VITE_SITE_SEASON === 'winter')
+useWinterScrollPhysics(true)
 const router = useRouter()
-const isWinterTheme = import.meta.env.VITE_SITE_SEASON === 'winter'
+const isWinterTheme = computed(() => themeStore.isWinter)
+const seasonSwitchLabel = computed(() => isWinterTheme.value ? 'Включить обычную светлую версию' : 'Включить новогоднюю тёмную версию')
 
 function isHeaderNavActive(path) {
   if (path === '/faq') return route.path === '/faq' || (route.path === '/' && route.hash === '#faq')
@@ -1057,12 +1040,10 @@ onBeforeUnmount(() => {
 const winterHeaderScrolled = ref(false)
 const winterHeaderIndicator = ref(undefined)
 let winterHeaderObserver
-const winterHeaderEnabled = import.meta.env.VITE_SITE_SEASON === 'winter'
 function updateWinterHeaderScroll() {
   winterHeaderScrolled.value = window.scrollY > 48
 }
 function measureWinterHeaderIndicator() {
-  if (!winterHeaderEnabled) return
   const nav = document.querySelector('.header__nav')
   const active = nav?.querySelector('.nav-link--current')
   if (!active || !nav.offsetWidth) { winterHeaderIndicator.value = undefined; return }
@@ -1073,9 +1054,8 @@ function measureWinterHeaderIndicator() {
     '--winter-nav-opacity': '1'
   }
 }
-watch(() => route.fullPath, () => nextTick(measureWinterHeaderIndicator))
+watch([() => route.fullPath, isWinterTheme], () => nextTick(measureWinterHeaderIndicator))
 onMounted(() => {
-  if (!winterHeaderEnabled) return
   updateWinterHeaderScroll()
   window.addEventListener('scroll', updateWinterHeaderScroll, { passive: true })
   winterHeaderObserver = new ResizeObserver(measureWinterHeaderIndicator)
