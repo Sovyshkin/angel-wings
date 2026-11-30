@@ -960,6 +960,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { useAuthStore } from '../store/auth'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
 const props = defineProps({ warehouse: { type: Boolean, default: false } })
 const warehouse = computed(() => props.warehouse)
@@ -1026,14 +1027,15 @@ const runningActionId = ref(null)
 const actionFeedback = ref(null)
 const priceDrafts = ref({})
 const savingPriceId = ref(null)
-const activeTab = ref('actions')
+const activeTab = useQuerySelection('tab', ['actions', 'products', 'cancellations', 'trends', 'customers', 'margin', 'direct'], 'actions')
 const directResults = ref([])
 const directSummary = ref({ adsIdentified: 0, impressions: null, clicks: null, adCost: null, ordersCreated: 0, paidOrders: 0, paidRevenue: 0, leadsSubmitted: 0 })
 const directStatus = ref({ status: 'not_configured', syncedAt: null })
 const directLoading = ref(false)
 const directError = ref('')
 const expandedDirectKey = ref(null)
-const days = ref(30)
+const daysQuery = useQuerySelection('days', ['7', '30', '90'], '30')
+const days = computed({ get: () => Number(daysQuery.value), set: value => { daysQuery.value = String(value) } })
 const search = ref('')
 const onlySignals = ref(false)
 const sortState = ref({
@@ -1462,6 +1464,7 @@ onMounted(() => {
     loadWarehouse()
   } else {
     fetchAnalytics()
+    if (activeTab.value === 'direct') fetchDirectResults()
   }
 })
 watch(activeTab, tab => {

@@ -376,8 +376,9 @@
 <script setup>
 import { ref, watch, onMounted } from 'vue'
 import deliveryApi from '../api/delivery'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
-const activeTab = ref('orders')
+const activeTab = useQuerySelection('tab', ['orders', 'pickup', 'tariffs', 'boxes'], 'orders')
 
 // Watch for tab changes
 watch(activeTab, (newTab) => {
@@ -749,6 +750,8 @@ function formatDateTime(dateValue) {
 onMounted(() => {
   loadBalance()
   loadOrders()
+  if (activeTab.value === 'tariffs') loadTariffs()
+  if (activeTab.value === 'boxes') loadBoxes()
 })
 </script>
 

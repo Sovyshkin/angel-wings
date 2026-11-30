@@ -270,6 +270,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import PointsCampaigns from '../components/PointsCampaigns.vue'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
 const campaigns = ref([])
 const templates = [
@@ -280,7 +281,7 @@ const templates = [
   { type: 'CUSTOM', label: 'Своё письмо', hint: 'Текст с нуля' }
 ]
 const loading = ref(false)
-const activeSection = ref('compose')
+const activeSection = useQuerySelection('tab', ['compose', 'history', 'analysis'], 'compose')
 const analysisCampaignId = ref(null)
 const analysisCampaigns = ref([])
 const analysisData = ref(null)
@@ -757,7 +758,12 @@ function getRecoveryTypeLabel(type) {
   return labels[type] || type
 }
 
-onMounted(() => { loadRecoverySettings(); document.addEventListener('visibilitychange', handleHistoryVisibility) })
+onMounted(() => {
+  loadRecoverySettings()
+  if (activeSection.value === 'history') loadCampaigns()
+  if (activeSection.value === 'analysis') openAnalysis()
+  document.addEventListener('visibilitychange', handleHistoryVisibility)
+})
 onBeforeUnmount(() => { clearTimeout(productTimer); productRequest++; clearTimeout(pickerTimer); pickerRequest++; clearInterval(historyTimer); document.removeEventListener('visibilitychange', handleHistoryVisibility) })
 </script>
 

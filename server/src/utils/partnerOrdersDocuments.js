@@ -44,8 +44,8 @@ export async function createPartnerOrdersDocx(report) {
     children.push(new Table({
       width: { size: 100, type: WidthType.PERCENTAGE },
       rows: [
-        tableRow(['Сумма заказа', 'Оплачено', 'Налог 11,412%', 'Эквайринг', 'Остаток'], { bold: true, fill: 'E8EDF7' }),
-        tableRow([money(order.total), money(order.revenue), money(order.tax), money(order.acquiring), money(order.balance)])
+        tableRow(['Сумма заказа', 'Доставка для клиента', 'Оплачено', 'Налог 11,412%', 'Эквайринг', 'Остаток'], { bold: true, fill: 'E8EDF7' }),
+        tableRow([money(order.total), money(order.deliveryPrice), money(order.revenue), money(order.tax), money(order.acquiring), money(order.balance)])
       ]
     }))
     children.push(new Paragraph({ text: `Источник эквайринга: ${order.acquiringSource}. Комиссия партнёра: ${money(order.commission)} (ставка ${formatCommissionPercent(order.commissionPercentage)}).`, spacing: { before: 80, after: 110 } }))
@@ -118,7 +118,7 @@ export async function createPartnerOrdersPdf(report) {
     textWithFont(doc, `${date(order.createdAt)}  ·  ${order.status}  ·  ${order.paymentStatus}  ·  ${order.paymentType || 'Способ неизвестен'}  ·  ${order.promoCode || 'без промокода'}`, { x: 50, y: doc.y, width: pageWidth - 16 })
     if (report.showCustomer) textWithFont(doc, `Клиент: ${order.customerName || 'Не указан'}`, { x: 50, y: doc.y, width: pageWidth - 16 })
     doc.moveDown(0.25).fillColor('#17223C').fontSize(9)
-    textWithFont(doc, `Сумма: ${money(order.total)}    Оплачено: ${money(order.revenue)}    Налог: ${money(order.tax)}`, { x: 50, y: doc.y, width: pageWidth - 16 })
+    textWithFont(doc, `Сумма: ${money(order.total)}    Доставка для клиента: ${money(order.deliveryPrice)}    Оплачено: ${money(order.revenue)}    Налог: ${money(order.tax)}`, { x: 50, y: doc.y, width: pageWidth - 16 })
     textWithFont(doc, `Эквайринг: ${money(order.acquiring)} (${order.acquiringSource})    Остаток: ${money(order.balance)}`, { x: 50, y: doc.y, width: pageWidth - 16 })
     textWithFont(doc, `Комиссия партнёра: ${money(order.commission)} (ставка ${formatCommissionPercent(order.commissionPercentage)})`, { x: 50, y: doc.y, width: pageWidth - 16 })
     textWithFont(doc, `Себестоимость товаров заказа: ${money(order.productCost)}`, { x: 50, y: doc.y, width: pageWidth - 16 })

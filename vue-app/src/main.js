@@ -5,6 +5,10 @@ import App from './App.vue'
 import router from './router'
 import { useAuthStore } from './store/auth'
 import './assets/styles/main.css'
+import './assets/styles/winter.css'
+
+// Season and color mode are independent. An unset or unknown value keeps the original site.
+document.documentElement.dataset.season = import.meta.env.VITE_SITE_SEASON === 'winter' ? 'winter' : 'default'
 
 const app = createApp(App)
 const pinia = createPinia()

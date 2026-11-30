@@ -526,10 +526,6 @@ router.post('/partner-applications/:id/reject', authenticate, requireAdmin, asyn
     const applicationId = parseInt(req.params.id, 10)
     const adminNote = String(req.body.adminNote || '').trim()
 
-    if (!adminNote) {
-      return res.status(400).json({ error: 'Укажите причину или комментарий к отклонению' })
-    }
-
     const current = await prisma.partnerApplication.findUnique({
       where: { id: applicationId },
       select: { id: true, status: true }

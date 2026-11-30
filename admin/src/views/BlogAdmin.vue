@@ -10,7 +10,8 @@ import { computed, onMounted, ref } from 'vue'
 import axios from 'axios'
 import './blogAdmin.css'
 import './blogAdminExtras.css'
-const tab = ref('posts'), posts = ref([]), categories = ref([]), search = ref(''), status = ref(''), categoryFilter = ref(''), error = ref(''), categoryName = ref(''), editingCategory = ref(null)
+import { useQuerySelection } from '../composables/useQuerySelection'
+const tab = useQuerySelection('tab', ['posts', 'categories'], 'posts'), posts = ref([]), categories = ref([]), search = ref(''), status = ref(''), categoryFilter = ref(''), error = ref(''), categoryName = ref(''), editingCategory = ref(null)
 const filteredPosts = computed(() => posts.value.filter(post => (!search.value || `${post.title} ${post.slug}`.toLowerCase().includes(search.value.toLowerCase())) && (!status.value || post.status === status.value) && (!categoryFilter.value || post.categories?.some(category => category.id === Number(categoryFilter.value)))))
 async function load() { try { const [p, c] = await Promise.all([axios.get('/api/blog/admin/posts'), axios.get('/api/blog/categories')]); posts.value = p.data; categories.value = c.data } catch { error.value = 'Не удалось загрузить блог' } }
 async function saveCategory() { error.value = ''; try { if (editingCategory.value) await axios.put(`/api/blog/admin/categories/${editingCategory.value.id}`, { name: categoryName.value }); else await axios.post('/api/blog/admin/categories', { name: categoryName.value }); resetCategory(); await load() } catch (err) { error.value = err.response?.data?.error || 'Не удалось сохранить категорию' } }

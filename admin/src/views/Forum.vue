@@ -144,10 +144,11 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import axios from 'axios'
 import ForumProductEditor from './ForumProductEditor.vue'
-const tab = ref('content')
+import { useQuerySelection } from '../composables/useQuerySelection'
+const tab = useQuerySelection('tab', ['content', 'applications'], 'content')
 const content = reactive({})
 const contentError = ref('')
-const currentSection = ref('hero')
+const currentSection = useQuerySelection('section', ['hero', 'advantages', 'products', 'about', 'events', 'cta', 'form', 'footer'], 'hero')
 const saving = ref(false)
 const saveMessage = ref('')
 const saveError = ref(false)

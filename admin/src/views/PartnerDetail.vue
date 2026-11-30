@@ -464,6 +464,7 @@ import { computed, ref, onBeforeUnmount, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
 import OrderReportExport from '../components/OrderReportExport.vue'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
 const route = useRoute()
 const router = useRouter()
@@ -496,7 +497,7 @@ const historyFilters = [
 ]
 const balanceHistory = ref([])
 const historyBalance = ref(null)
-const historyDirection = ref('ALL')
+const historyDirection = useQuerySelection('history', ['ALL', 'INCOME', 'OUTCOME'], 'ALL')
 const historyTotal = ref(0)
 const historyHasMore = ref(false)
 const historyLoading = ref(false)

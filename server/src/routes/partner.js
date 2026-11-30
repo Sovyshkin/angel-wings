@@ -1016,6 +1016,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
         paymentStatus: getPaymentStatusLabel(order.paymentStatus),
         paymentType: getPaymentTypeLabel(order.paymentType),
         total: Number(order.total || 0),
+        deliveryPrice: Number(order.deliveryPrice ?? 0),
         productCost: getOrderProductCost(order),
         ...amounts,
         commission: amounts.revenue ? Number(order.commission?.amount || 0) : 0,
@@ -1080,7 +1081,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
     // The first sheet follows the supplied per-product orders ledger.
     const summary = workbook.addWorksheet('Заказы', { views: [{ state: 'frozen', ySplit: 1 }] })
     const detail = workbook.addWorksheet('Состав заказов', { views: [{ state: 'frozen', ySplit: 1 }] })
-    summary.addRow(['номер заказа', 'дата/время', 'имя', 'номер', 'почта', 'доставка', 'статус', 'позиции', 'кол-во', 'фулпрайс', 'итого', 'промокод', 'Партнер', '% скидки', 'после скидки', 'Итого заказа', '% комиссии', 'размер комиссии', 'способ оплаты', '% эквайринг', 'размер эквайринг', 'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль'])
+    summary.addRow(['номер заказа', 'дата/время', 'имя', 'номер', 'почта', 'доставка', 'статус', 'позиции', 'кол-во', 'фулпрайс', 'итого', 'промокод', 'Партнер', '% скидки', 'после скидки', 'Итого заказа', '% комиссии', 'размер комиссии', 'способ оплаты', '% эквайринг', 'размер эквайринг', 'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль', 'Доставка для клиента'])
     detail.columns = [
       { header: 'Заказ', width: 12 }, { header: 'Дата', width: 19 }, { header: 'Партнёр', width: 28 },
       { header: 'Товар', width: 44 }, { header: 'Артикул', width: 18 }, { header: 'Количество, шт.', width: 13 },
@@ -1092,7 +1093,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
 
     for (const order of reportOrders) {
       const itemRows = order.items.length ? order.items : [null]
-      itemRows.forEach(item => {
+      itemRows.forEach((item, index) => {
         const positionAmounts = item || {
           paid: order.revenue, tax: order.tax, acquiring: order.acquiring,
           commission: order.commission,
@@ -1118,7 +1119,8 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
           item?.paymentType || order.paymentType, acquiringPercent, positionAmounts.acquiring,
           vat, usn, positionAmounts.balance, item?.unitCost ?? null,
           item ? { formula: `Y${rowNumber}*I${rowNumber}`, result: item.cost } : null,
-          item?.profit == null ? null : { formula: `X${rowNumber}-Z${rowNumber}`, result: item.profit }
+          item?.profit == null ? null : { formula: `X${rowNumber}-Z${rowNumber}`, result: item.profit },
+          index === 0 ? order.deliveryPrice : null
         ])
         summaryRow.getCell(8).alignment = { vertical: 'middle', wrapText: true }
         summaryRow.height = Math.max(20, Math.ceil(productName.length / 35) * 16)
@@ -1138,7 +1140,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
       { width: 18 }, { width: 18 }, { width: 48 }, { width: 11 }, { width: 14 }, { width: 16 },
       { width: 18 }, { width: 27 }, { width: 13 }, { width: 17 }, { width: 18 },
       { width: 15 }, { width: 20 }, { width: 19 }, { width: 17 }, { width: 19 },
-      { width: 16 }, { width: 16 }, { width: 19 }, { width: 15 }, { width: 18 }, { width: 19 }
+      { width: 16 }, { width: 16 }, { width: 19 }, { width: 15 }, { width: 18 }, { width: 19 }, { width: 25 }
     ]
     for (const [sheet, headerRow] of [[summary, 1], [detail, 1]]) {
       const header = sheet.getRow(headerRow)
@@ -1150,7 +1152,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
       for (let rowIndex = headerRow + 1; rowIndex <= sheet.rowCount; rowIndex++) {
         const row = sheet.getRow(rowIndex)
         row.getCell(2).numFmt = 'dd.mm.yyyy hh:mm'
-        for (const col of sheet === summary ? [10, 11, 15, 16, 18, 21, 22, 23, 24, 25, 26, 27] : [7, 8, 9, 10, 11, 12]) {
+        for (const col of sheet === summary ? [10, 11, 15, 16, 18, 21, 22, 23, 24, 25, 26, 27, 28] : [7, 8, 9, 10, 11, 12]) {
           row.getCell(col).numFmt = '#,##0.00 [$₽-419]'
         }
         if (sheet === summary) for (const col of [14, 17, 20]) row.getCell(col).numFmt = col === 20 ? '0.00%' : '0.0%'
@@ -1235,6 +1237,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           paymentStatus: getPaymentStatusLabel(order.paymentStatus),
           paymentType: getPaymentTypeLabel(order.paymentType),
           total: Number(order.total || 0),
+          deliveryPrice: Number(order.deliveryPrice ?? 0),
           productCost: getOrderProductCost(order),
           ...amounts,
           commission: amounts.revenue ? Number(order.commission?.amount || 0) : 0,
@@ -1291,7 +1294,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
       { header: 'Количество, шт.', key: 'quantity', width: 13 },
       { header: 'Сумма заказа целиком (справочно)', key: 'total', width: 17 },
       { header: 'Скидка', key: 'discountAmount', width: 16 },
-      { header: 'Доставка', key: 'deliveryPrice', width: 16 },
+      { header: 'Доставка для клиента', key: 'deliveryPrice', width: 25 },
       { header: 'Статус заказа', key: 'status', width: 20 },
       { header: 'Статус оплаты', key: 'paymentStatus', width: 20 },
       { header: 'Способ оплаты', key: 'paymentType', width: 18 },
@@ -1337,7 +1340,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           quantity: item?.quantity ?? null,
           total: Number(order.total || 0),
           discountAmount: orderValue(Number(order.discountAmount || 0)),
-          deliveryPrice: orderValue(Number(order.deliveryPrice || order.deliveryCost || 0)),
+          deliveryPrice: orderValue(Number(order.deliveryPrice ?? 0)),
           status: getOrderStatusLabel(order.status),
           paymentStatus: line?.externalPaid && !line?.sitePaid ? 'Вне сайта (не подтверждено)' : getPaymentStatusLabel(order.paymentStatus),
           paymentType: line?.externalPaid && !line?.sitePaid ? 'Вне сайта' : getPaymentTypeLabel(order.paymentType),

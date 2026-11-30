@@ -826,10 +826,6 @@
               <span>Ранее выставлено к оплате</span>
               <span>{{ formatPrice(getFixedPaymentAmount(selectedOrder)) }}</span>
             </div>
-            <div v-if="isOrderPaid(selectedOrder.paymentStatus) && getFixedPaymentAmount(selectedOrder) > Number(selectedOrder.total || 0)" class="total-row">
-              <span>К возврату клиенту</span>
-              <span class="discount">{{ formatPrice(getFixedPaymentAmount(selectedOrder) - Number(selectedOrder.total || 0)) }}</span>
-            </div>
           </div>
 
           <div v-if="selectedOrder.notes" class="order-notes">

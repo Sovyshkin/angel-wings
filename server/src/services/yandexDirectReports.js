@@ -60,7 +60,20 @@ export async function fetchDirectReport({ dateFrom, dateTo, token, clientLogin, 
     return { pending: true, retryAfter: Number(response.headers.get('retryIn')) || 60 }
   }
   if (!response.ok) {
-    throw new Error(`Директ вернул HTTP ${response.status}`)
+    // Reports uses HTTP 400 for several distinct API errors. Preserve the
+    // documented error fields, never the request headers or an HTML proxy page.
+    let apiError
+    try { apiError = JSON.parse(await response.text())?.error } catch {}
+    const clean = value => {
+      if (typeof value !== 'string' && typeof value !== 'number') return ''
+      const text = String(value).replaceAll(token, '[скрыто]')
+      return text.replace(/\s+/g, ' ').trim().slice(0, 1200)
+    }
+    const code = clean(apiError?.error_code)
+    const description = [clean(apiError?.error_string), clean(apiError?.error_detail)].filter(Boolean).join(': ')
+    const requestId = clean(apiError?.request_id || response.headers.get('RequestId'))
+    const type = reportType === 'CAMPAIGN_PERFORMANCE_REPORT' ? 'кампаний' : 'объявлений'
+    throw new Error(`Директ: отчёт ${type}, HTTP ${response.status}${code ? `, код ${code}` : ''}${description ? `. ${description}` : ''}${requestId ? ` (RequestId: ${requestId})` : ''}`)
   }
   return { rows: parseDirectReport(await response.text(), reportType) }
 }

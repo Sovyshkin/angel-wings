@@ -307,7 +307,7 @@
           <textarea
             v-model="adminNotes[application.id]"
             rows="2"
-            placeholder="Комментарий администратора: условия, причина отклонения или заметка"
+            placeholder="Комментарий администратора (необязательно): условия, причина отклонения или заметка"
           ></textarea>
           <div>
             <button
@@ -336,6 +336,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import axios from 'axios'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
 const tabs = [
   { label: 'На рассмотрении', value: 'PENDING' },
@@ -350,10 +351,10 @@ const consultations = ref([])
 const loading = ref(true)
 const contactLoading = ref(true)
 const consultationLoading = ref(true)
-const requestType = ref('contact')
-const status = ref('PENDING')
-const contactStatus = ref('NEW')
-const consultationStatus = ref('NEW')
+const requestType = useQuerySelection('tab', ['contact', 'partner', 'express'], 'contact')
+const status = useQuerySelection('partnerStatus', ['PENDING', 'APPROVED', 'REJECTED', 'ALL'], 'PENDING')
+const contactStatus = useQuerySelection('contactStatus', ['NEW', 'IN_PROGRESS', 'DONE', 'ARCHIVED', 'ALL'], 'NEW')
+const consultationStatus = useQuerySelection('consultationStatus', ['NEW', 'IN_PROGRESS', 'DONE', 'CANCELLED', ''], 'NEW')
 const pendingCount = ref(0)
 const newContactCount = ref(0)
 const newConsultationCount = ref(0)
@@ -535,10 +536,6 @@ async function approveApplication(application) {
 
 async function rejectApplication(application) {
   const adminNote = String(adminNotes[application.id] || '').trim()
-  if (!adminNote) {
-    alert('Для отклонения укажите комментарий')
-    return
-  }
 
   processingId.value = application.id
   try {

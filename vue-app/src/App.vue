@@ -11,6 +11,8 @@
       ]"
       :data-route="route.path"
     >
+    <WinterScene v-if="isWinterTheme" />
+    <WinterHeaderDecor v-if="isWinterTheme" />
     <PageLoader />
     <PointsCampaignClaim :enabled="authStore.isAuthenticated" @claimed="checkPointNotifications" />
     <MarketingNotice :enabled="authStore.isAuthenticated" />
@@ -68,7 +70,7 @@
       <router-link to="/cart" class="points-toast__link" @click="dismissPersonalPromoToast">В корзину</router-link>
       <button class="points-toast__close" @click="dismissPersonalPromoToast" aria-label="Закрыть уведомление о скидке"></button>
     </div>
-    <header class="header">
+    <header class="header" :class="{ 'header--winter-scrolled': winterHeaderScrolled }">
       <div class="header__container">
         <router-link to="/" class="header__logo">
           <img
@@ -81,7 +83,7 @@
             decoding="async"
           >
         </router-link>
-        <nav class="header__nav">
+        <nav class="header__nav" :style="winterHeaderIndicator">
           <router-link to="/" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/') }" :aria-current="isHeaderNavActive('/') ? 'page' : 'false'">Главная</router-link>
           <router-link to="/about" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/about') }" :aria-current="isHeaderNavActive('/about') ? 'page' : 'false'" @click.prevent="beginAboutTransition">О нас</router-link>
           <router-link to="/catalog" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/catalog') }" :aria-current="isHeaderNavActive('/catalog') ? 'page' : 'false'">Каталог</router-link>
@@ -138,7 +140,7 @@
             <span class="mobile-header-cart-count" v-if="cartStore.items.length">{{ cartStore.items.length }}</span>
           </router-link>
 
-          <button class="mobile-menu-btn" @click.stop="toggleMobileMenu">
+          <button class="mobile-menu-btn" :aria-expanded="mobileMenuOpen" aria-controls="mobile-navigation" :aria-label="mobileMenuOpen ? 'Закрыть меню' : 'Открыть меню'" @keydown.esc="closeMobileMenu" @click.stop="toggleMobileMenu">
             <svg v-if="!mobileMenuOpen" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/>
             </svg>
@@ -151,8 +153,9 @@
     </header>
     
     <!-- Mobile Menu - Outside header -->
-    <div class="mobile-menu" :class="{ open: mobileMenuOpen }">
-      <nav class="mobile-menu__nav">
+    <div v-if="isWinterTheme && mobileMenuOpen" class="winter-menu-backdrop" aria-hidden="true" @click="closeMobileMenu"></div>
+    <div id="mobile-navigation" class="mobile-menu" :class="{ open: mobileMenuOpen }" :inert="!mobileMenuOpen" @keydown.esc="closeMobileMenu">
+      <nav class="mobile-menu__nav" aria-label="Основная навигация">
         <router-link to="/" class="nav-link" @click="closeMobileMenu">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>
@@ -199,7 +202,7 @@
           </svg>
           Дилеры
         </router-link>
-        <router-link to="/#faq" class="nav-link" @click="closeMobileMenu">
+        <router-link to="/#faq" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/faq') }" @click="closeMobileMenu">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"/>
             <path d="M9.09 9a3 3 0 115.82 1c0 2-3 2-3 4"/>
@@ -519,6 +522,9 @@ import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import { useCartStore } from './store/cart'
 import { useThemeStore } from './store/theme'
+import WinterScene from './components/WinterScene.vue'
+import { useWinterScrollPhysics } from './composables/useWinterScrollPhysics'
+import WinterHeaderDecor from './components/WinterHeaderDecor.vue'
 import { useAuthStore } from './store/auth'
 import PageLoader from './components/PageLoader.vue'
 import CookieConsent from './components/CookieConsent.vue'
@@ -528,7 +534,9 @@ const cartStore = useCartStore()
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
 const route = useRoute()
+useWinterScrollPhysics(import.meta.env.VITE_SITE_SEASON === 'winter')
 const router = useRouter()
+const isWinterTheme = import.meta.env.VITE_SITE_SEASON === 'winter'
 
 function isHeaderNavActive(path) {
   if (path === '/faq') return route.path === '/faq' || (route.path === '/' && route.hash === '#faq')
@@ -1044,6 +1052,40 @@ onBeforeUnmount(() => {
   document.documentElement.classList.remove('is-goo-cursor-visible')
   document.documentElement.classList.remove('is-page-inactive')
   document.documentElement.classList.remove('is-page-scrolling')
+})
+// Seasonal header presentation; ordinary header behavior is untouched.
+const winterHeaderScrolled = ref(false)
+const winterHeaderIndicator = ref(undefined)
+let winterHeaderObserver
+const winterHeaderEnabled = import.meta.env.VITE_SITE_SEASON === 'winter'
+function updateWinterHeaderScroll() {
+  winterHeaderScrolled.value = window.scrollY > 48
+}
+function measureWinterHeaderIndicator() {
+  if (!winterHeaderEnabled) return
+  const nav = document.querySelector('.header__nav')
+  const active = nav?.querySelector('.nav-link--current')
+  if (!active || !nav.offsetWidth) { winterHeaderIndicator.value = undefined; return }
+  const parent = nav.getBoundingClientRect()
+  const item = active.getBoundingClientRect()
+  winterHeaderIndicator.value = {
+    '--winter-nav-x': `${item.left - parent.left + item.width / 2 - 8}px`,
+    '--winter-nav-opacity': '1'
+  }
+}
+watch(() => route.fullPath, () => nextTick(measureWinterHeaderIndicator))
+onMounted(() => {
+  if (!winterHeaderEnabled) return
+  updateWinterHeaderScroll()
+  window.addEventListener('scroll', updateWinterHeaderScroll, { passive: true })
+  winterHeaderObserver = new ResizeObserver(measureWinterHeaderIndicator)
+  const nav = document.querySelector('.header__nav')
+  if (nav) winterHeaderObserver.observe(nav)
+  measureWinterHeaderIndicator()
+})
+onBeforeUnmount(() => {
+  winterHeaderObserver?.disconnect()
+  window.removeEventListener('scroll', updateWinterHeaderScroll)
 })
 </script>
 

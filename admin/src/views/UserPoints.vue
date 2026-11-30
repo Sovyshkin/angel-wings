@@ -274,6 +274,7 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
+import { useQuerySelection } from '../composables/useQuerySelection'
 
 const segments = [
   { key: 'all', label: 'Все пользователи', badge: 'Все', description: 'Все обычные пользователи и партнёры.' },
@@ -289,6 +290,8 @@ const segments = [
   { key: 'bought_category', label: 'Купили из категории', badge: 'Категория', description: 'В заказах есть товар из выбранной категории.' },
   { key: 'bound_partner', label: 'Привязаны к партнёру', badge: 'Партнёр', description: 'Пользователи, закреплённые за партнёром.' }
 ]
+const scopeSelection = useQuerySelection('tab', ['user', 'segment', 'all'], 'user')
+const segmentSelection = useQuerySelection('segment', segments.map(segment => segment.key), 'purchased_period')
 
 const periodSegments = new Set([
   'purchased_period',
@@ -313,12 +316,12 @@ const previewLoading = ref(false)
 const previewError = ref('')
 const preview = ref({ total: null, sample: [] })
 const form = ref({
-  scope: 'user',
+  scope: scopeSelection.value,
   userId: null,
   amount: '',
   message: '',
   segment: {
-    type: 'purchased_period',
+    type: segmentSelection.value,
     params: {}
   }
 })
@@ -389,6 +392,7 @@ function displayUserName(user) {
 }
 
 function setScope(scope) {
+  scopeSelection.value = scope
   form.value.scope = scope
   error.value = ''
   success.value = ''
@@ -401,6 +405,7 @@ function setScope(scope) {
 }
 
 function selectSegment(type) {
+  segmentSelection.value = type
   form.value.segment = { type, params: {} }
   preview.value = { total: null, sample: [] }
   previewError.value = ''
@@ -565,6 +570,8 @@ watch(search, () => {
 watch(() => form.value.segment.params, schedulePreview, { deep: true })
 watch(() => form.value.segment.type, schedulePreview)
 watch(() => form.value.scope, schedulePreview)
+watch(scopeSelection, scope => { if (form.value.scope !== scope) setScope(scope) })
+watch(segmentSelection, type => { if (form.value.segment.type !== type) selectSegment(type) })
 
 watch(productSearch, () => {
   clearTimeout(productTimer)
@@ -573,6 +580,7 @@ watch(productSearch, () => {
 
 onMounted(async () => {
   await Promise.all([fetchDictionaries(), fetchProducts()])
+  if (form.value.scope !== 'user') schedulePreview()
 })
 </script>
 

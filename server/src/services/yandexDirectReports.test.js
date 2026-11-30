@@ -35,3 +35,31 @@ test('campaign totals preserve unassigned impressions without counting ad rows t
     ...ad, { campaignId: '100', groupId: '', adId: '', impressions: 200, clicks: 5, cost: 250 }
   ])
 })
+
+test('Direct rejection includes API explanation, code and request id without the token', async () => {
+  await assert.rejects(fetchDirectReport({
+    dateFrom: '2026-11-01', dateTo: '2026-11-27', token: 'private-test-token',
+    fetchImpl: async () => new Response(JSON.stringify({ error: {
+      error_code: 53, error_string: 'Ошибка авторизации',
+      error_detail: 'Нет доступа: private-test-token', request_id: 'request-123'
+    } }), { status: 400 })
+  }), error => {
+    assert.match(error.message, /HTTP 400, код 53/)
+    assert.match(error.message, /Ошибка авторизации/)
+    assert.match(error.message, /RequestId: request-123/)
+    assert.ok(!error.message.includes('private-test-token'))
+    return true
+  })
+})
+
+test('non-JSON errors keep HTTP status and request id without forwarding a proxy page', async () => {
+  await assert.rejects(fetchDirectReport({
+    dateFrom: '2026-11-01', dateTo: '2026-11-27', token: 'test-token', reportType: 'CAMPAIGN_PERFORMANCE_REPORT',
+    fetchImpl: async () => new Response('<html>proxy error</html>', { status: 502, headers: { RequestId: 'proxy-123' } })
+  }), error => {
+    assert.match(error.message, /отчёт кампаний, HTTP 502/)
+    assert.match(error.message, /RequestId: proxy-123/)
+    assert.ok(!error.message.includes('<html>'))
+    return true
+  })
+})

@@ -36,7 +36,7 @@ test('all-orders Excel export matches the per-product template and preserves fin
       title: 'Второй товар', slug: 'export-cost-test-second', description: '', price: 1000, costPrice: 450
     } })
     const order = await db.order.create({ data: {
-      userId: admin.id, total: 13000, paymentStatus: 'PAID', customerName: 'Admin',
+      userId: admin.id, total: 13000, deliveryPrice: 450, deliveryCost: 900, paymentStatus: 'PAID', customerName: 'Admin',
       customerEmail: admin.email, customerPhone: '+79990000000',
       items: { create: [
         { productId: product.id, dosage: '10 мг', quantity: 2, price: 5000 },
@@ -55,8 +55,11 @@ test('all-orders Excel export matches the per-product template and preserves fin
       'номер заказа', 'дата/время', 'имя', 'номер', 'почта', 'доставка', 'статус', 'позиции', 'кол-во',
       'фулпрайс', 'итого', 'промокод', 'Партнер', '% скидки', 'после скидки', 'Итого заказа',
       '% комиссии', 'размер комиссии', 'способ оплаты', '% эквайринг', 'размер эквайринг',
-      'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль'
+      'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль', 'Доставка для клиента'
     ])
+    assert.equal(summary.getRow(2).getCell(28).value, 450)
+    assert.equal(summary.getRow(3).getCell(28).value, null)
+    assert.match(summary.getRow(2).getCell(28).numFmt, /₽/)
     assert.equal(summary.getRow(2).getCell(1).value, order.id)
     assert.equal(summary.getRow(3).getCell(1).value, order.id)
     assert.deepEqual([summary.getRow(2).getCell(3).value, summary.getRow(3).getCell(3).value], ['Admin', 'Admin'])
@@ -91,6 +94,8 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const partnerUser = await db.user.create({ data: { email: 'partner@export.test', password: 'unused', name: 'Partner', role: 'PARTNER' } })
     const partner = await db.partner.create({ data: { userId: partnerUser.id, referralCode: 'EXPORT-PARTNER' } })
     await db.partnerCommission.create({ data: { partnerId: partner.id, orderId: order.id, userId: admin.id, amount: 650, percentage: 5 } })
+    // Free delivery for the customer must not fall back to the seller's delivery cost.
+    await db.order.update({ where: { id: order.id }, data: { deliveryPrice: 0 } })
     const partnerResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/partners/${partner.id}/orders-export?format=xlsx`, {
       headers: { Authorization: `Bearer ${jwt.sign({ userId: admin.id, purpose: 'session' }, process.env.JWT_SECRET)}` }
     })
@@ -98,6 +103,9 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const partnerWorkbook = new ExcelJS.Workbook()
     await partnerWorkbook.xlsx.load(Buffer.from(await partnerResponse.arrayBuffer()))
     const partnerSheet = partnerWorkbook.getWorksheet('Заказы')
+    assert.equal(partnerSheet.getRow(1).getCell(11).value, 'Доставка для клиента')
+    assert.equal(partnerSheet.getRow(2).getCell(11).value, 0)
+    assert.equal(partnerSheet.getRow(3).getCell(11).value, null)
     assert.equal(partnerSheet.getRow(1).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(2).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(1).getCell(8).value, 'Количество, шт.')
