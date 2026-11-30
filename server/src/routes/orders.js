@@ -1294,7 +1294,8 @@ router.post('/:id/add-items', authenticate, async (req, res, next) => {
       for (const item of quote.items) {
         const existingItem = quote.order.items.find(orderItem =>
           orderItem.productId === item.productId &&
-          String(orderItem.dosage || '') === String(item.selectedDosage || '')
+          String(orderItem.dosage || '') === String(item.selectedDosage || '') &&
+          Math.round(Number(orderItem.price) * 100) === Math.round(Number(item.price) * 100)
         )
 
         if (existingItem) {
@@ -1303,8 +1304,7 @@ router.post('/:id/add-items', authenticate, async (req, res, next) => {
             data: {
               quantity: { increment: item.quantity },
               stockDeductedQuantity: existingItem.stockDeductedQuantity < 0
-                ? existingItem.quantity : existingItem.stockDeductedQuantity,
-              price: item.price
+                ? existingItem.quantity : existingItem.stockDeductedQuantity
             }
           })
         } else {

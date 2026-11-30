@@ -7,6 +7,7 @@ import { getAcquiringEstimate } from '../utils/paymentAcquiring.js'
 import { getRecognizedOrderRevenue } from '../utils/orderEditAmounts.js'
 import { getAcquiringSettings, UNKNOWN_PAYMENT_PERCENT } from '../utils/acquiringSettings.js'
 import emailService from '../services/email.js'
+import { getDirectReport } from '../services/yandexDirectReports.js'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -14,32 +15,44 @@ const TRACKABLE_EVENTS = new Set(['view', 'add_to_cart'])
 const SUCCESS_PAYMENT_STATUSES = new Set(['PAID', 'CASH_ON_DELIVERY'])
 const DIRECT_SOURCE = /^(yandex|yandex-direct|ya-direct|ydirect)$/i
 
-// This report counts records in our database, never impressions or clicks reported by an ad platform.
+function moscowDate(date) {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date)
+}
+
+// Site actions and platform statistics retain separate provenance in the response.
 router.get('/direct-results', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30
-    const since = startOfDaysAgo(days)
+    const dateTo = moscowDate(new Date())
+    const dateFrom = moscowDate(new Date(new Date(`${dateTo}T12:00:00+03:00`).getTime() - (days - 1) * 86400000))
+    const since = new Date(`${dateFrom}T00:00:00+03:00`)
     const attributionSelect = {
       id: true, createdAt: true, utmSource: true, utmCampaign: true,
       directCampaignId: true, directGroupId: true, directAdId: true,
       directPhraseId: true, yclid: true
     }
-    const [orders, contacts, consultations, partners] = await Promise.all([
+    const [orders, contacts, consultations, partners, direct] = await Promise.all([
       prisma.order.findMany({ where: { createdAt: { gte: since }, origin: 'CHECKOUT' }, select: {
         ...attributionSelect, status: true, paymentStatus: true, total: true, unbilledAdjustment: true
       } }),
       prisma.contactRequest.findMany({ where: { createdAt: { gte: since } }, select: { ...attributionSelect, status: true } }),
       prisma.consultationRequest.findMany({ where: { createdAt: { gte: since } }, select: { ...attributionSelect, status: true } }),
-      prisma.partnerApplication.findMany({ where: { createdAt: { gte: since } }, select: { ...attributionSelect, status: true } })
+      prisma.partnerApplication.findMany({ where: { createdAt: { gte: since } }, select: { ...attributionSelect, status: true } }),
+      getDirectReport({ dateFrom, dateTo, refresh: req.query.refresh === '1' })
     ])
     const groups = new Map()
+    const groupKey = record => record.adId
+      ? `ad:${record.adId}`
+      : `campaign:${record.campaignId || record.campaignLabel || ''}:group:${record.groupId || ''}`
     const getGroup = record => {
       if (!DIRECT_SOURCE.test(record.utmSource || '')) return null
-      const key = [record.directCampaignId || record.utmCampaign || '', record.directGroupId || '', record.directAdId || ''].join(':')
+      const row = { campaignId: record.directCampaignId || null, campaignLabel: record.utmCampaign || null,
+        groupId: record.directGroupId || null, adId: record.directAdId || null }
+      const key = groupKey(row)
       if (!groups.has(key)) groups.set(key, {
-        key, campaignId: record.directCampaignId || null, campaignLabel: record.utmCampaign || null,
-        groupId: record.directGroupId || null, adId: record.directAdId || null,
+        key, ...row,
         ordersCreated: 0, paidOrders: 0, paidRevenue: 0, leadsSubmitted: 0,
+        impressions: null, clicks: null, adCost: null,
         records: []
       })
       return groups.get(key)
@@ -65,12 +78,38 @@ router.get('/direct-results', authenticate, requireAdmin, async (req, res, next)
           clickId: lead.yclid || null })
       }
     }
+    for (const stat of direct.rows) {
+      const adId = /^\d+$/.test(stat.adId) ? stat.adId : null
+      const row = { campaignId: /^\d+$/.test(stat.campaignId) ? stat.campaignId : null, campaignLabel: null,
+        groupId: /^\d+$/.test(stat.groupId) ? stat.groupId : null, adId }
+      const key = groupKey(row)
+      if (!groups.has(key)) groups.set(key, {
+        key, ...row, ordersCreated: 0, paidOrders: 0, paidRevenue: 0, leadsSubmitted: 0,
+        impressions: 0, clicks: 0, adCost: 0, records: []
+      })
+      const group = groups.get(key)
+      group.campaignId ||= row.campaignId
+      group.groupId ||= row.groupId
+      group.impressions = (group.impressions || 0) + stat.impressions
+      group.clicks = (group.clicks || 0) + stat.clicks
+      group.adCost = (group.adCost || 0) + stat.cost
+    }
     const results = [...groups.values()].map(group => ({
       ...group, paidRevenue: toMoney(group.paidRevenue),
+      adCost: group.adCost === null ? null : toMoney(group.adCost),
+      ctr: group.impressions > 0 ? toMoney(group.clicks / group.impressions * 100) : null,
+      cpc: group.clicks > 0 ? toMoney(group.adCost / group.clicks) : null,
+      costPerPaidOrder: group.paidOrders > 0 && group.adCost !== null ? toMoney(group.adCost / group.paidOrders) : null,
       records: group.records.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 50)
-    })).sort((a, b) => b.paidRevenue - a.paidRevenue || b.leadsSubmitted - a.leadsSubmitted)
-    res.json({ days, results, summary: {
+    })).sort((a, b) => (b.adCost || 0) - (a.adCost || 0) || b.paidRevenue - a.paidRevenue)
+    res.json({ days, dateFrom, dateTo, direct: {
+      status: direct.status, syncedAt: direct.syncedAt, retryAfter: direct.retryAfter,
+      ...(direct.error ? { error: direct.error } : {})
+    }, results, summary: {
       adsIdentified: results.filter(row => row.adId).length,
+      impressions: ['ready', 'stale'].includes(direct.status) ? results.reduce((sum, row) => sum + (row.impressions || 0), 0) : null,
+      clicks: ['ready', 'stale'].includes(direct.status) ? results.reduce((sum, row) => sum + (row.clicks || 0), 0) : null,
+      adCost: ['ready', 'stale'].includes(direct.status) ? toMoney(results.reduce((sum, row) => sum + (row.adCost || 0), 0)) : null,
       ordersCreated: results.reduce((sum, row) => sum + row.ordersCreated, 0),
       paidOrders: results.reduce((sum, row) => sum + row.paidOrders, 0),
       paidRevenue: toMoney(results.reduce((sum, row) => sum + row.paidRevenue, 0)),

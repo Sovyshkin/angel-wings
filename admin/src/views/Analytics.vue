@@ -49,23 +49,33 @@
       <section v-if="!warehouse && activeTab === 'direct'" class="direct-analytics">
         <div class="direct-heading">
           <div>
-            <span class="section-kicker">ЯНДЕКС ДИРЕКТ · ДАННЫЕ САЙТА</span>
+            <span class="section-kicker">ЯНДЕКС ДИРЕКТ · РЕКЛАМА И ДАННЫЕ САЙТА</span>
             <h2>Результаты объявлений</h2>
             <p>Считаем созданные заявки и заказы из нашей базы. Выручка включает только оплаченные заказы без отмен и возвратов.</p>
           </div>
-          <button type="button" class="retry-button" @click="fetchDirectResults">Обновить</button>
+          <button type="button" class="retry-button" :disabled="directLoading" @click="fetchDirectResults(true)">Обновить отчёт</button>
         </div>
         <div v-if="directError" class="direct-message" role="alert">{{ directError }}</div>
         <div v-else-if="directLoading" class="direct-message">Загружаем результаты…</div>
         <template v-else>
           <div class="direct-metrics">
+            <article class="direct-metrics--platform"><span>Показы · Директ</span><strong>{{ directSummary.impressions === null ? '—' : formatNumber(directSummary.impressions) }}</strong></article>
+            <article class="direct-metrics--platform"><span>Клики · Директ</span><strong>{{ directSummary.clicks === null ? '—' : formatNumber(directSummary.clicks) }}</strong></article>
+            <article class="direct-metrics--platform"><span>Расход · Директ</span><strong>{{ directSummary.adCost === null ? '—' : formatCurrency(directSummary.adCost) }}</strong></article>
             <article><span>Объявлений с ID</span><strong>{{ formatNumber(directSummary.adsIdentified) }}</strong></article>
             <article><span>Заявок отправлено</span><strong>{{ formatNumber(directSummary.leadsSubmitted) }}</strong></article>
             <article><span>Заказов оформлено</span><strong>{{ formatNumber(directSummary.ordersCreated) }}</strong></article>
             <article><span>Оплачено заказов</span><strong>{{ formatNumber(directSummary.paidOrders) }}</strong></article>
             <article><span>Подтверждённая выручка</span><strong>{{ formatCurrency(directSummary.paidRevenue) }}</strong></article>
           </div>
-          <p class="direct-note">ID объявления приходит из метки ссылки. Строка без ID означает, что объявление определить нельзя. Показы и клики Яндекса здесь не учитываются; отправка заявки сама по себе не доказывает качество клиента.</p>
+          <p class="direct-note" role="status">
+            <template v-if="directStatus.status === 'ready'">Данные Директа обновлены {{ formatDirectSyncDate(directStatus.syncedAt) }} МСК.</template>
+            <template v-else-if="directStatus.status === 'stale'">Показаны прежние данные Директа от {{ formatDirectSyncDate(directStatus.syncedAt) }} МСК. Обновление пока недоступно{{ directStatus.error ? `: ${directStatus.error}` : '' }}.</template>
+            <template v-else-if="directStatus.status === 'pending'">Директ ещё формирует отчёт. Повторите обновление позже.</template>
+            <template v-else-if="directStatus.status === 'not_configured'">Для показов, кликов и расхода нужен OAuth-доступ к API Директа на сервере. Результаты сайта доступны без него.</template>
+            <template v-else>Статистика Директа временно недоступна: {{ directStatus.error || 'попробуйте обновить позже' }}.</template>
+          </p>
+          <p class="direct-note">Показы, клики и расход сообщает Директ. Заявки, заказы и оплаты считаются по нашей базе. Это разные источники; клики не равны людям или подтверждённым визитам. Оценка цены заказа делит расход за период на оплаты за тот же период: покупка могла произойти после более раннего клика. Если Директ не отдаёт ID объявления, статистика остаётся на уровне кампании.</p>
           <div class="direct-tag-guide">
             <strong>Добавьте параметры в ссылки объявлений Директа</strong>
             <code>utm_source=yandex&amp;utm_medium=cpc&amp;direct_campaign_id={campaign_id}&amp;direct_group_id={gbid}&amp;direct_ad_id={ad_id}&amp;direct_phrase_id={phrase_id}</code>
@@ -73,17 +83,23 @@
           </div>
           <div class="direct-table-wrap">
             <table class="direct-table">
-              <thead><tr><th>Объявление</th><th>Кампания / группа</th><th>Заявки</th><th>Заказы</th><th>Оплачено</th><th>Выручка</th><th></th></tr></thead>
+              <thead><tr><th>Объявление</th><th>Кампания / группа</th><th>Показы</th><th>Клики</th><th>CTR</th><th>Цена клика</th><th>Расход</th><th>Заявки</th><th>Заказы</th><th>Оплачено</th><th>Выручка</th><th>Оценка цены заказа</th><th></th></tr></thead>
               <tbody>
                 <template v-for="row in directResults" :key="row.key">
                   <tr>
-                    <td><strong>{{ row.adId ? `#${row.adId}` : 'ID не передан' }}</strong></td>
+                    <td><strong>{{ row.adId ? `#${row.adId}` : 'Без ID объявления' }}</strong></td>
                     <td>{{ row.campaignId || row.campaignLabel || '—' }}<small>Группа {{ row.groupId || '—' }}</small></td>
+                    <td>{{ row.impressions === null ? '—' : formatNumber(row.impressions) }}</td>
+                    <td>{{ row.clicks === null ? '—' : formatNumber(row.clicks) }}</td>
+                    <td>{{ row.ctr === null ? '—' : `${row.ctr} %` }}</td>
+                    <td>{{ row.cpc === null ? '—' : formatCurrency(row.cpc) }}</td>
+                    <td>{{ row.adCost === null ? '—' : formatCurrency(row.adCost) }}</td>
                     <td>{{ row.leadsSubmitted }}</td><td>{{ row.ordersCreated }}</td><td>{{ row.paidOrders }}</td>
                     <td><strong>{{ formatCurrency(row.paidRevenue) }}</strong></td>
+                    <td>{{ row.costPerPaidOrder === null ? '—' : formatCurrency(row.costPerPaidOrder) }}</td>
                     <td><button type="button" class="direct-detail" @click="expandedDirectKey = expandedDirectKey === row.key ? null : row.key">{{ expandedDirectKey === row.key ? 'Скрыть' : 'События' }}</button></td>
                   </tr>
-                  <tr v-if="expandedDirectKey === row.key" class="direct-records-row"><td colspan="7">
+                  <tr v-if="expandedDirectKey === row.key" class="direct-records-row"><td colspan="13">
                     <div v-for="record in row.records" :key="`${record.kind}-${record.id}`" class="direct-record">
                       <span>{{ record.kind === 'order' ? 'Заказ' : record.kind === 'contact' ? 'Контакт' : record.kind === 'consultation' ? 'Консультация' : 'Партнёрская заявка' }} #{{ record.id }}</span>
                       <span>{{ formatShortDate(record.createdAt) }}</span>
@@ -93,7 +109,7 @@
                     </div>
                   </td></tr>
                 </template>
-                <tr v-if="!directResults.length"><td colspan="7" class="direct-empty">За выбранный период действий с меткой Директа не найдено.</td></tr>
+                <tr v-if="!directResults.length"><td colspan="13" class="direct-empty">За выбранный период данных по объявлениям нет.</td></tr>
               </tbody>
             </table>
           </div>
@@ -1012,7 +1028,8 @@ const priceDrafts = ref({})
 const savingPriceId = ref(null)
 const activeTab = ref('actions')
 const directResults = ref([])
-const directSummary = ref({ adsIdentified: 0, ordersCreated: 0, paidOrders: 0, paidRevenue: 0, leadsSubmitted: 0 })
+const directSummary = ref({ adsIdentified: 0, impressions: null, clicks: null, adCost: null, ordersCreated: 0, paidOrders: 0, paidRevenue: 0, leadsSubmitted: 0 })
+const directStatus = ref({ status: 'not_configured', syncedAt: null })
 const directLoading = ref(false)
 const directError = ref('')
 const expandedDirectKey = ref(null)
@@ -1163,6 +1180,14 @@ function formatShortDate(date) {
     timeZone: 'Europe/Moscow',
     day: '2-digit',
     month: '2-digit'
+  })
+}
+
+function formatDirectSyncDate(date) {
+  if (!date) return '—'
+  return new Date(date).toLocaleString('ru-RU', {
+    timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit', year: 'numeric',
+    hour: '2-digit', minute: '2-digit'
   })
 }
 
@@ -1329,13 +1354,14 @@ async function fetchAnalytics() {
   }
 }
 
-async function fetchDirectResults() {
+async function fetchDirectResults(refresh = false) {
   directLoading.value = true
   directError.value = ''
   try {
-    const { data } = await axios.get('/api/admin/analytics/direct-results', { params: { days: days.value } })
+    const { data } = await axios.get('/api/admin/analytics/direct-results', { params: { days: days.value, ...(refresh === true ? { refresh: '1' } : {}) } })
     directResults.value = data.results || []
     directSummary.value = data.summary || directSummary.value
+    directStatus.value = data.direct || directStatus.value
   } catch (error) {
     directError.value = error.response?.data?.error || 'Не удалось загрузить результаты рекламы'
   } finally {
@@ -1457,6 +1483,7 @@ watch(warehouse, isWarehouse => {
 .direct-metrics article { display: grid; gap: .7rem; padding: 1.25rem; border: 1px solid var(--border); border-radius: 20px; background: var(--bg-card); min-width: 0; }
 .direct-metrics span { color: var(--text-secondary); }
 .direct-metrics strong { font-size: clamp(1.3rem, 1.8vw, 1.8rem); overflow-wrap: anywhere; }
+.direct-metrics--platform { border-color: rgba(159, 181, 255, .35) !important; }
 .direct-note { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); }
 .direct-tag-guide { display: grid; gap: .65rem; padding: 1.1rem 1.25rem; border: 1px solid var(--border); border-radius: 16px; background: var(--bg-card); }
 .direct-tag-guide > code { display: block; padding: .8rem; border-radius: 10px; background: var(--bg-primary); color: var(--accent); overflow-wrap: anywhere; }

@@ -24,6 +24,7 @@ test('Direct report credits only paid checkout orders to the tagged ad', async (
   app.use('/api/admin/analytics', analyticsRouter)
   app.use((error, _req, res, _next) => res.status(500).json({ error: error.message }))
   const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)) })
+  const originalFetch = global.fetch
   try {
     const admin = await db.user.create({ data: { email: 'admin@direct.test', password: 'unused', name: 'Admin', role: 'ADMIN' } })
     const customer = { customerName: 'Buyer', customerEmail: 'buyer@direct.test', customerPhone: '+79990000000' }
@@ -46,7 +47,30 @@ test('Direct report credits only paid checkout orders to the tagged ad', async (
     assert.equal(data.summary.paidRevenue, 1000)
     assert.equal(data.summary.leadsSubmitted, 1)
     assert.equal(data.results[0].adId, '300')
+
+    process.env.YANDEX_DIRECT_OAUTH_TOKEN = 'test-token'
+    global.fetch = (url, options) => {
+      if (!String(url).startsWith('https://api.direct.yandex.com/')) return originalFetch(url, options)
+      const type = JSON.parse(options.body).params.ReportType
+      return Promise.resolve(new Response(type === 'AD_PERFORMANCE_REPORT'
+        ? 'CampaignId\tAdGroupId\tAdId\tImpressions\tClicks\tCost\n100\t200\t300\t500\t25\t1250\n'
+        : 'CampaignId\tImpressions\tClicks\tCost\n100\t700\t30\t1500\n', { status: 200 }))
+    }
+    const linkedResponse = await originalFetch(`http://127.0.0.1:${server.address().port}/api/admin/analytics/direct-results?days=30`, {
+      headers: { Authorization: `Bearer ${jwt.sign({ userId: admin.id, purpose: 'session', adminPanel: true }, process.env.JWT_SECRET)}` }
+    })
+    const linkedBody = await linkedResponse.text()
+    assert.equal(linkedResponse.status, 200, linkedBody)
+    const linked = JSON.parse(linkedBody)
+    assert.equal(linked.summary.impressions, 700)
+    assert.equal(linked.summary.clicks, 30)
+    assert.equal(linked.summary.adCost, 1500)
+    assert.equal(linked.results.find(row => row.adId === '300').paidOrders, 1)
+    assert.equal(linked.results.find(row => row.adId === '300').impressions, 500)
+    assert.equal(linked.results.find(row => !row.adId).impressions, 200)
   } finally {
+    global.fetch = originalFetch
+    delete process.env.YANDEX_DIRECT_OAUTH_TOKEN
     server.close()
     await db.$disconnect()
     await rm(directory, { recursive: true, force: true })

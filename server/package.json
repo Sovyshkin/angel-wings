@@ -11,6 +11,7 @@
     "worker:telegram": "node src/telegram-worker.js",
     "cdek:recover": "node scripts/recover-cdek-orders.mjs",
     "db:generate": "prisma generate",
+    "order:price-inspect": "node scripts/inspect-order-price.mjs",
     "db:push": "prisma db push",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

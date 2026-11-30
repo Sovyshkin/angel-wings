@@ -4,14 +4,13 @@ import { authenticate, requireAdmin } from '../middleware/auth.js'
 import { upload } from '../utils/fileUpload.js'
 import { generateUniqueSlug } from '../utils/slug.js'
 import { deleteProductForAdmin } from '../utils/productDeletion.js'
-import { stripInternalProductFields, publicProductSpecs, getEffectiveDosagePrice } from '../utils/publicProduct.js'
+import { stripInternalProductFields, publicProductSpecs } from '../utils/publicProduct.js'
 import { isRecommendationAvailable, parseRecommendationIds, publicRecommendationProduct, RECOMMENDATION_LIMIT, saveProductRecommendations } from '../utils/productRecommendations.js'
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from '../utils/searchText.js'
 import { recordPriceChange } from '../utils/productPriceHistory.js'
 
 const router = Router()
 const prisma = new PrismaClient()
-const ACTIVE_ORDER_STATUSES = ['PENDING', 'PROCESSING', 'SHIPPED']
 
 router.get('/:id/price-history', authenticate, requireAdmin, async (req, res, next) => {
   try {
@@ -451,50 +450,6 @@ router.put('/:id', authenticate, requireAdmin, upload.fields([
       return updated
     })
 
-    // If product is used in active orders, reflect current product data in those order positions.
-    const activeOrderItems = await prisma.orderItem.findMany({
-      where: {
-        productId: product.id,
-        order: { status: { in: ACTIVE_ORDER_STATUSES } }
-      },
-      select: { id: true, dosage: true, orderId: true }
-    })
-
-    if (activeOrderItems.length) {
-      const basePrice = Math.max(0, parseFloat(updateData.price) || 0)
-      const priceSource = { price: basePrice, comparePrice: updateData.comparePrice, specs: updateData.specs || '{}' }
-
-      await prisma.$transaction(async (tx) => {
-        for (const item of activeOrderItems) {
-          const dosagePrice = getEffectiveDosagePrice(priceSource, item.dosage)
-          const nextPrice = dosagePrice !== null ? dosagePrice : basePrice
-          await tx.orderItem.update({
-            where: { id: item.id },
-            data: { price: nextPrice }
-          })
-        }
-
-        const touchedOrderIds = [...new Set(activeOrderItems.map(item => item.orderId))]
-        for (const orderId of touchedOrderIds) {
-          const orderWithItems = await tx.order.findUnique({
-            where: { id: orderId },
-            include: { items: true }
-          })
-          if (!orderWithItems) continue
-
-          const itemsTotal = orderWithItems.items.reduce((sum, item) => sum + item.price * item.quantity, 0)
-          const delivery = Math.max(0, parseFloat(orderWithItems.deliveryPrice) || 0)
-          const discount = Math.max(0, parseFloat(orderWithItems.discountAmount) || 0)
-          const nextTotal = Math.max(0, itemsTotal + delivery - discount)
-
-          await tx.order.update({
-            where: { id: orderId },
-            data: { total: nextTotal }
-          })
-        }
-      })
-    }
-    
     res.json({ product })
   } catch (error) {
     next(error)
