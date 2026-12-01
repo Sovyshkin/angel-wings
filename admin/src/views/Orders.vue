@@ -483,6 +483,11 @@
                 <input v-model.number="manualDraft.userPointsUsed" class="input" type="number" min="0" step="1" :max="Math.min(manualUserPointsBalance, Math.floor(manualDraftSubtotal))" :disabled="!manualDraft.userId" placeholder="0">
                 <small v-if="manualDraft.userId">Доступно: {{ manualUserPointsBalance.toLocaleString('ru-RU') }} баллов</small>
               </label>
+              <label v-if="manualOwnPartnerId">Списать партнёрские баллы
+                <input v-model.number="manualDraft.partnerBonusAmount" class="input" type="number" min="0" step="0.01" :max="manualPartnerPointsMax" placeholder="0">
+                <small>Доступный баланс: {{ formatPrice(manualPartnerPointsBalance) }} · 1 балл = 1 ₽</small>
+                <small>Можно списать в этом заказе: {{ formatPrice(manualPartnerPointsMax) }}</small>
+              </label>
               <label>Статус оплаты<select v-model="manualDraft.paymentStatus" class="input" @change="handleManualPaymentStatusChange"><option value="PENDING">Не оплачен</option><option value="PAID">Оплачен</option><option value="FAILED">Ошибка оплаты</option><option v-if="manualDeliveryMode !== 'self_pickup'" value="CASH_ON_DELIVERY">Наличными курьеру</option></select></label>
               <label>Способ оплаты
                 <select v-model="manualDraft.paymentType" class="input" required>
@@ -507,7 +512,7 @@
 
           <p v-if="manualError" class="edit-error" role="alert">{{ manualError }}</p>
           <div class="manual-order-footer">
-            <div><small>Итого по заказу</small><strong>{{ formatPrice(manualDraftTotal) }}</strong><span v-if="manualAppliedPromo?.discountAmount">Промокод: −{{ formatPrice(manualAppliedPromo.discountAmount) }}</span><span v-if="Number(manualDraft.userPointsUsed) > 0">Баллы: −{{ formatPrice(manualDraft.userPointsUsed) }}</span><span v-if="manualDeliveryMode === 'cdek'">Без оплаты доставки СДЭК</span><span v-else-if="manualDeliveryMode === 'self_pickup'">Самовывоз · бесплатно</span></div>
+            <div><small>Итого по заказу</small><strong>{{ formatPrice(manualDraftTotal) }}</strong><span v-if="manualAppliedPromo?.discountAmount">Промокод: −{{ formatPrice(manualAppliedPromo.discountAmount) }}</span><span v-if="Number(manualDraft.userPointsUsed) > 0">Баллы: −{{ formatPrice(manualDraft.userPointsUsed) }}</span><span v-if="Number(manualDraft.partnerBonusAmount) > 0">Партнёрские баллы: −{{ formatPrice(manualDraft.partnerBonusAmount) }}</span><span v-if="manualDeliveryMode === 'cdek'">Без оплаты доставки СДЭК</span><span v-else-if="manualDeliveryMode === 'self_pickup'">Самовывоз · бесплатно</span></div>
             <div class="manual-order-footer__actions"><button type="button" class="btn btn-secondary" @click="closeManualOrder">Отмена</button><button type="submit" class="btn btn-primary" :disabled="manualSaving || manualCdekCalculating || manualPointsLoading || !manualDraft.items.length">{{ manualSaving ? 'Создаём…' : 'Создать заказ' }}</button></div>
           </div>
         </form>
@@ -926,6 +931,7 @@ const manualProducts = ref([])
 const manualBoundPartnerId = ref(null)
 const manualOwnPartnerId = ref(null)
 const manualUserPointsBalance = ref(0)
+const manualPartnerPointsBalance = ref(0)
 const manualDeliveryMode = ref('cdek')
 const manualCityQuery = ref('')
 const manualCityResults = ref([])
@@ -964,9 +970,14 @@ function normalizeItemPrice(item) {
 const manualDraftSubtotal = computed(() => manualDraft.value.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (parseItemPrice(item.price) || 0), 0))
 const manualPromoKey = computed(() => JSON.stringify([String(manualDraft.value.promoCode || '').trim().toUpperCase(), manualDraft.value.userId, manualDraft.value.partnerId || null, Math.round(manualDraftSubtotal.value * 100), Number(manualDraft.value.userPointsUsed || 0)]))
 const manualAppliedPromo = computed(() => manualPromoPreview.value?.key === manualPromoKey.value ? manualPromoPreview.value : null)
+const manualPartnerPointsMax = computed(() => {
+  const draft = manualDraft.value
+  const remaining = manualDraftSubtotal.value + (draft.deliveryTariffCode || draft.deliveryPickupPoint ? 0 : Number(draft.deliveryPrice || 0)) - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(draft.userPointsUsed || 0)
+  return Math.max(0, Math.round(Math.min(manualPartnerPointsBalance.value, remaining) * 100) / 100)
+})
 const manualDraftTotal = computed(() => {
   const draft = manualDraft.value
-  return Math.round(Math.max(0, manualDraftSubtotal.value + (draft.deliveryTariffCode || draft.deliveryPickupPoint ? 0 : (Number(draft.deliveryPrice) || 0)) - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(draft.userPointsUsed || 0)) * 100) / 100
+  return Math.round(Math.max(0, manualDraftSubtotal.value + (draft.deliveryTariffCode || draft.deliveryPickupPoint ? 0 : (Number(draft.deliveryPrice) || 0)) - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(draft.userPointsUsed || 0) - Number(draft.partnerBonusAmount || 0)) * 100) / 100
 })
 const editingOrder = ref(false)
 const savingOrder = ref(false)
@@ -1058,7 +1069,7 @@ let manualQuoteRequestId = 0
 
 function emptyManualDraft() {
   return { userId: null, partnerId: '', customerName: '', customerEmail: '', customerPhone: '', status: 'PENDING', paymentStatus: 'PENDING',
-    paymentType: '', promoCode: '', userPointsUsed: 0, items: [], deliveryPrice: 0, deliveryTariffName: '', deliveryTariffCode: '', deliveryCity: '', deliveryPickupPoint: '', deliveryPickupName: '', shippingAddress: '', notes: '' }
+    paymentType: '', promoCode: '', userPointsUsed: 0, partnerBonusAmount: 0, items: [], deliveryPrice: 0, deliveryTariffName: '', deliveryTariffCode: '', deliveryCity: '', deliveryPickupPoint: '', deliveryPickupName: '', shippingAddress: '', notes: '' }
 }
 
 function handleManualPaymentStatusChange() {
@@ -1101,6 +1112,7 @@ async function openManualOrder() {
   manualBoundPartnerId.value = null
   manualOwnPartnerId.value = null
   manualUserPointsBalance.value = 0
+  manualPartnerPointsBalance.value = 0
   manualCustomerRequestId++
   manualError.value = ''
   showManualOrder.value = true
@@ -1284,7 +1296,9 @@ async function selectManualUser(user) {
   manualOwnPartnerId.value = null
   manualDraft.value.partnerId = ''
   manualDraft.value.userPointsUsed = 0
+  manualDraft.value.partnerBonusAmount = 0
   manualUserPointsBalance.value = 0
+  manualPartnerPointsBalance.value = 0
   manualDraft.value.customerName = user.name || ''
   manualDraft.value.customerEmail = user.email || ''
   manualDraft.value.customerPhone = user.phone || ''
@@ -1294,6 +1308,7 @@ async function selectManualUser(user) {
   try {
     const { data } = await axios.get(`${API_URL}/orders/customer/${user.id}`)
     if (requestId !== manualCustomerRequestId || manualDraft.value.userId !== user.id) return
+    manualPartnerPointsBalance.value = Math.max(0, Number(data.partnerAvailableBalance || 0))
     manualOwnPartnerId.value = data.user?.partner?.id || null
     manualBoundPartnerId.value = data.user?.partnerUser?.partner?.id || null
     manualUserPointsBalance.value = Math.max(0, Number(data.user?.pointsBalance || 0))
@@ -1309,7 +1324,9 @@ function clearManualUser() {
   manualDraft.value.userId = null
   manualDraft.value.partnerId = ''
   manualDraft.value.userPointsUsed = 0
+  manualDraft.value.partnerBonusAmount = 0
   manualUserPointsBalance.value = 0
+  manualPartnerPointsBalance.value = 0
   manualBoundPartnerId.value = null
   manualOwnPartnerId.value = null
   manualSelectedUserLabel.value = ''
@@ -1404,6 +1421,11 @@ async function createManualOrder() {
       manualError.value = manualPromoError.value || 'Проверьте промокод перед созданием заказа'
       return
     }
+  }
+  const partnerPoints = Number(manualDraft.value.partnerBonusAmount || 0)
+  if (!Number.isFinite(partnerPoints) || partnerPoints < 0 || Math.abs(Math.round(partnerPoints * 100) - partnerPoints * 100) > 1e-6 || partnerPoints > manualPartnerPointsMax.value) {
+    manualError.value = 'Проверьте сумму списания партнёрских баллов'
+    return
   }
   if (manualDraftTotal.value === 0 && !manualDraft.value.notes.trim()) {
     manualError.value = 'Укажите, почему сумма ручного заказа равна 0 ₽'

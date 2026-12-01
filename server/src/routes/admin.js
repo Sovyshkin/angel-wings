@@ -1256,10 +1256,12 @@ router.get('/orders/customer/:id', authenticate, requireAdmin, async (req, res, 
     if (!Number.isSafeInteger(id) || id < 1) return res.status(400).json({ error: 'Некорректный ID клиента' })
     const user = await prisma.user.findUnique({
       where: { id },
-      select: { id: true, address: true, pointsBalance: true, partner: { select: { id: true } }, partnerUser: { select: { partner: { select: { id: true } } } } }
+      select: { id: true, address: true, pointsBalance: true, partner: { select: { id: true, isActive: true } }, partnerUser: { select: { partner: { select: { id: true } } } } }
     })
     if (!user) return res.status(404).json({ error: 'Клиент не найден' })
-    res.json({ user })
+    const partnerBalance = user.partner?.isActive ? await calculatePartnerBalance(prisma, user.partner.id) : null
+    res.set('Cache-Control', 'no-store')
+    res.json({ user, partnerAvailableBalance: Math.round(Number(partnerBalance?.availableBalance || 0) * 100) / 100 })
   } catch (error) { next(error) }
 })
 
@@ -1313,6 +1315,10 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
     if (!Number.isSafeInteger(userPointsUsed) || userPointsUsed < 0 || userPointsUsed > Math.floor(subtotal) || (userPointsUsed > 0 && !userId)) {
       return res.status(400).json({ error: 'Проверьте количество списываемых баллов' })
     }
+    const partnerBonusAmount = Number(req.body.partnerBonusAmount || 0)
+    if (!Number.isFinite(partnerBonusAmount) || partnerBonusAmount < 0 || Math.abs(Math.round(partnerBonusAmount * 100) - partnerBonusAmount * 100) > 1e-6 || (partnerBonusAmount > 0 && !userId)) {
+      return res.status(400).json({ error: 'Проверьте сумму списания партнёрских баллов' })
+    }
     const promoCode = String(req.body.promoCode || '').trim()
     const deliveryTariffCode = isSelfPickup || req.body.deliveryTariffCode === '' || req.body.deliveryTariffCode == null ? null : Number(req.body.deliveryTariffCode)
     if (deliveryTariffCode !== null && (!Number.isInteger(deliveryTariffCode) || deliveryTariffCode < 0)) return res.status(400).json({ error: 'Некорректный тариф доставки' })
@@ -1321,7 +1327,17 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
     const order = await prisma.$transaction(async tx => {
       const promo = await resolveManualOrderPromo(tx, { code: promoCode, userId, subtotal, userPointsUsed, boundPartnerId, requestedPartnerId, suppressPartnerAttribution: user?.partnerBindingDisabled && !requestedPartnerId })
       const effectivePartnerId = promo.partnerId
-      const totalDiscountAmount = Math.round((promo.discountAmount + userPointsUsed) * 100) / 100
+      let spendingPartnerId = null
+      if (partnerBonusAmount > 0) {
+        const buyerPartner = await tx.partner.findUnique({ where: { userId }, select: { id: true, isActive: true } })
+        if (!buyerPartner?.isActive) throw Object.assign(new Error('Партнёрский баланс недоступен для этого клиента'), { status: 400 })
+        const balance = await calculatePartnerBalance(tx, buyerPartner.id)
+        const remainingCents = Math.round((subtotal + siteDelivery - promo.discountAmount - userPointsUsed) * 100)
+        if (Math.round(partnerBonusAmount * 100) > Math.round(Number(balance.availableBalance || 0) * 100)) throw Object.assign(new Error('Недостаточно партнёрских баллов'), { status: 400 })
+        if (Math.round(partnerBonusAmount * 100) > remainingCents) throw Object.assign(new Error('Партнёрские баллы превышают оставшуюся сумму заказа'), { status: 400 })
+        spendingPartnerId = buyerPartner.id
+      }
+      const totalDiscountAmount = Math.round((promo.discountAmount + userPointsUsed + partnerBonusAmount) * 100) / 100
       const total = Math.round((subtotal + siteDelivery - totalDiscountAmount) * 100) / 100
       if (total <= 0 && !String(req.body.notes || '').trim()) throw Object.assign(new Error('Укажите, почему сумма ручного заказа равна 0 ₽'), { status: 400 })
       if (effectivePartnerId && !activeBindingId && !activeHistorical) {
@@ -1334,7 +1350,7 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
       const created = await tx.order.create({
         data: {
           origin: 'ADMIN_MANUAL', userId, partnerId: effectivePartnerId, promoCodeId: promo.promoCode?.id || null,
-          discountAmount: totalDiscountAmount, userPointsUsed, customerName, customerEmail, customerPhone,
+          discountAmount: totalDiscountAmount, userPointsUsed, partnerBonusAmount, customerName, customerEmail, customerPhone,
           shippingAddress: isSelfPickup ? null : String(req.body.shippingAddress || '').trim() || null,
           notes: String(req.body.notes || '').trim() || null,
           status, paymentStatus, total, paymentAmount: paymentStatus === 'PAID' ? total : null,
@@ -1347,6 +1363,10 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
           items: { create: normalizedItems.map(item => ({ ...item, stockDeductedQuantity: 0, dosageStockDeducted: 0 })) }
         }
       })
+      if (partnerBonusAmount > 0) await tx.partnerPayment.create({ data: {
+        partnerId: spendingPartnerId, orderId: created.id, amount: partnerBonusAmount,
+        type: 'ORDER_SPEND', status: 'SPENT_ON_ORDER', paidAt: new Date()
+      } })
       if (userPointsUsed > 0) await spendUserPoints(tx, { userId, amount: userPointsUsed, orderId: created.id })
       if (paymentStatus === 'PAID') {
         await deductPaidOrderStock(tx, created.id)
