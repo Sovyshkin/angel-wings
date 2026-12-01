@@ -16,38 +16,21 @@
 <script setup>
 import { ref, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { createRouteLoader } from '../composables/routeLoader'
 
 const router = useRouter()
 const show = ref(false)
-let timeout = null
-
-function handleStart() {
-  timeout = setTimeout(() => {
-    show.value = true
-  }, 150)
-}
-
-function handleEnd() {
-  if (timeout) {
-    clearTimeout(timeout)
-    timeout = null
-  }
-  show.value = false
-}
+let loader
+const resetLoader = () => loader?.reset()
 
 onMounted(() => {
-  router.beforeEach((to, from, next) => {
-    handleStart()
-    next()
-  })
-  
-  router.afterEach(() => {
-    handleEnd()
-  })
+  loader = createRouteLoader(router, value => { show.value = value })
+  window.addEventListener('pageshow', resetLoader)
 })
 
 onUnmounted(() => {
-  if (timeout) clearTimeout(timeout)
+  window.removeEventListener('pageshow', resetLoader)
+  loader?.dispose()
 })
 </script>
 
