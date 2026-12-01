@@ -166,3 +166,25 @@ test('main Excel report shows every item with quantity, dosage, price and discou
   assert.match(composition, /Товар 2 — 2 шт\. × 1\s?500 ₽ = 3\s?000 ₽/)
   assert.equal(composition.split('\n').length, 2)
 })
+
+
+test('Moscow courier is a separate undiscounted position with no partner commission; CDEK is excluded', () => {
+  const order = {
+    total: 1590, discountAmount: 100, deliveryPrice: 690,
+    deliveryTariffName: 'Курьер по Москве (внутренняя доставка)',
+    paymentStatus: 'PAID', commission: { amount: 90 },
+    items: [{ productId: 1, quantity: 1, price: 1000, product: { costPrice: 200 } }]
+  }
+  const amounts = { revenue: 1590, siteRevenue: 1590, tax: 181.45, acquiring: 39.75 }
+  const lines = allocateOrderFinancials(order, amounts)
+  assert.equal(lines.length, 2)
+  assert.equal(lines[1].item.product.title, 'Доставка по Москве')
+  assert.equal(lines[1].net, 690)
+  assert.equal(lines[1].discount, 0)
+  assert.equal(lines[1].commission, 0)
+  assert.equal(lines[0].commission, 90)
+  assert.equal(lines.reduce((sum, line) => sum + line.paid, 0), 1590)
+  assert.equal(lines.reduce((sum, line) => sum + Math.round(line.tax * 100), 0), 18145)
+  assert.equal(allocateOrderFinancials({ ...order, deliveryTariffCode: 136 }, amounts).length, 1)
+  assert.equal(allocateOrderFinancials({ ...order, deliveryTariffName: 'Самовывоз', deliveryPrice: 0 }, amounts).length, 1)
+})

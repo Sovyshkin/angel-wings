@@ -1350,7 +1350,7 @@ html.is-page-inactive *::after {
 }
 
 .app--molecule-running .header {
-  transform: translate3d(0, -20px, 0);
+  transform: translate3d(0, calc(-100% - 32px), 0);
 }
 
 .app--molecule-running .main,
@@ -1360,7 +1360,6 @@ html.is-page-inactive *::after {
 
 /* Reveal the About scene while the sphere completes its move. Keep interaction
    locked until the transition finishes, but don't leave the screen empty. */
-.app--molecule-running.app--molecule-about.app--molecule-content-visible .header,
 .app--molecule-running.app--molecule-about.app--molecule-content-visible .main,
 .app--molecule-running.app--molecule-about.app--molecule-content-visible .footer,
 .app--molecule-running.app--molecule-about.app--molecule-content-visible .telegram-widget {
@@ -1373,7 +1372,7 @@ html.is-page-inactive *::after {
 .app--molecule-exiting .header,
 .app--molecule-center .header,
 .app--molecule-arriving .header {
-  transform: translate3d(0, -20px, 0);
+  transform: translate3d(0, calc(-100% - 32px), 0);
 }
 
 .app--molecule-exiting .main,

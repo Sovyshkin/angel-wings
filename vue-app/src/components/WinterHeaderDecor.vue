@@ -1,5 +1,5 @@
 <template>
-  <div class="winter-header-decor" aria-hidden="true">
+  <div ref="entranceRoot" class="winter-header-decor" aria-hidden="true">
     <div class="winter-header-decor__branches winter-header-decor__branches--left">
       <img src="/season/winter/fir-top-left.webp" alt="" width="509" height="273">
       <img class="winter-header-decor__depth" src="/season/winter/fir-top-right.webp" alt="" width="449" height="249">
@@ -13,3 +13,10 @@
     <span class="winter-header-decor__toy winter-header-decor__toy--three" data-winter-physics="pendulum"><span class="winter-physics__body"><span class="winter-pendulum-idle"><img src="/season/winter/bauble-snow.webp" alt="" width="160" height="239"></span></span></span>
   </div>
 </template>
+
+<script setup>
+import { ref } from 'vue'
+import { useWinterEntrance } from '../composables/useWinterEntrance'
+const entranceRoot = ref(null)
+useWinterEntrance(entranceRoot, '.winter-header-decor__branches, .winter-header-decor__toy')
+</script>

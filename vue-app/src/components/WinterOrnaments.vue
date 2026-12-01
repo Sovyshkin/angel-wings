@@ -1,5 +1,5 @@
 <template>
-  <div class="winter-ornaments" aria-hidden="true">
+  <div ref="entranceRoot" class="winter-ornaments" aria-hidden="true">
     <span class="winter-ornaments__sphere winter-ornaments__sphere--low" data-winter-physics="sphere"><span class="winter-physics__body"><img src="/hero-assets/neon-lab-sphere-small.webp" alt="" width="384" height="384"></span></span>
     <span class="winter-ornaments__sphere winter-ornaments__sphere--left" data-winter-physics="sphere"><span class="winter-physics__body"><img src="/hero-assets/neon-lab-sphere-top.webp" alt="" width="384" height="384"></span></span>
     <span class="winter-ornaments__sphere winter-ornaments__sphere--right" data-winter-physics="sphere"><span class="winter-physics__body"><img src="/hero-assets/neon-lab-sphere-right.webp" alt="" width="384" height="384"></span></span>
@@ -10,3 +10,10 @@
     <span class="winter-ornaments__side winter-ornaments__side--right"><img src="/season/winter/fir-top-left.webp" alt=""></span>
   </div>
 </template>
+
+<script setup>
+import { ref } from 'vue'
+import { useWinterEntrance } from '../composables/useWinterEntrance'
+const entranceRoot = ref(null)
+useWinterEntrance(entranceRoot, '[data-winter-physics], .winter-ornaments__side')
+</script>

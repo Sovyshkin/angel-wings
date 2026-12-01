@@ -437,7 +437,7 @@ html[data-season="winter"] .app .header {
   -webkit-backdrop-filter: blur(8px) saturate(1.5);
   box-shadow: inset 0 1px rgba(255,255,255,.13), inset 0 -1px rgba(187,210,255,.04), 0 8px 28px rgba(0,7,22,.18);
   transition: background .3s ease, border-color .3s ease, box-shadow .3s ease;
-  animation: winter-header-arrive .6s ease-out both;
+  animation: winter-header-arrive .6s ease-out backwards;
 }
 html[data-season="winter"] .app .header.header--winter-scrolled {
   background: linear-gradient(125deg, rgba(27, 42, 67, .25), rgba(8, 17, 34, .36) 52%, rgba(24, 38, 62, .25));
@@ -693,4 +693,24 @@ html[data-season="winter"] .hero-neon__assembly--molecule-right .winter-assembly
   html[data-season="winter"] .winter-header-decor__branches--left {
     clip-path: polygon(0 0, 100% 0, 100% 110px, 76px 110px, 76px 100%, 0 100%);
   }
+}
+
+/* Clear the full-screen About interlude, then bring the frame back with the page. */
+html[data-season="winter"] .winter-header-decor {
+  transition: translate .65s cubic-bezier(.22,1,.36,1), opacity .45s ease;
+}
+html[data-season="winter"] .winter-scene__corner {
+  transition: translate .65s cubic-bezier(.22,1,.36,1), opacity .45s ease;
+}
+html[data-season="winter"] .winter-scene__particles,
+html[data-season="winter"] .winter-scene__bokeh { transition: opacity .4s ease; }
+html[data-season="winter"] .app--molecule-running .winter-header-decor {
+  translate: 0 -110%; opacity: 0;
+}
+html[data-season="winter"] .app--molecule-running .winter-scene__corner {
+  translate: 0 220px; opacity: 0;
+}
+html[data-season="winter"] .app--molecule-running :is(.winter-scene__particles, .winter-scene__bokeh) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) {
+  html[data-season="winter"] :is(.winter-header-decor, .winter-scene__corner, .winter-scene__particles, .winter-scene__bokeh) { transition: none; }
 }

@@ -76,8 +76,21 @@ export function getOrderProductCost(order) {
   return fromCents(allocateOrderItems(order).reduce((sum, line) => sum + toCents(line.cost), 0))
 }
 
-export function allocateOrderFinancials(order, amounts) {
+export function allocateReportItems(order) {
   const items = allocateOrderItems(order)
+  const tariff = String(order.deliveryTariffName || '').toLowerCase()
+  const internalMoscow = tariff.includes('курьер по москве') || tariff.includes('внутренняя доставка')
+  if (internalMoscow && !order.deliveryTariffCode && !order.deliveryPickupPoint && !order.cdekOrderUuid && toCents(order.deliveryPrice) === 69000) {
+    items.push({
+      item: { isDelivery: true, product: { title: 'Доставка по Москве', sku: '' }, quantity: 1, price: 690 },
+      gross: 690, discount: 0, net: 690, unitCost: 0, cost: 0
+    })
+  }
+  return items
+}
+
+export function allocateOrderFinancials(order, amounts) {
+  const items = allocateReportItems(order)
   const weights = items.map(line => toCents(line.net))
   const regularWeights = items.map(line => line.item.adminUnbilled ? 0 : toCents(line.net))
   const siteWeights = items.some(line => !line.item.adminUnbilled)
@@ -89,7 +102,7 @@ export function allocateOrderFinancials(order, amounts) {
   const paid = sitePaid.map((value, index) => value + externalPaid[index])
   const tax = distributeCents(toCents(amounts.tax), paid)
   const acquiring = distributeCents(toCents(amounts.acquiring), sitePaid)
-  const commission = distributeCents(toCents(amounts.revenue ? order.commission?.amount : 0), paid)
+  const commission = distributeCents(toCents(amounts.revenue ? order.commission?.amount : 0), paid.map((value, index) => items[index].item.isDelivery ? 0 : value))
   const isPaid = String(order.paymentStatus || '').toUpperCase() === 'PAID'
 
   return items.map((line, index) => {

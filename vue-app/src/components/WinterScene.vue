@@ -1,5 +1,5 @@
 <template>
-  <div class="winter-scene" aria-hidden="true">
+  <div ref="entranceRoot" class="winter-scene" aria-hidden="true">
     <div class="winter-scene__corner winter-scene__corner--left">
       <img src="/season/winter/snow-bottom-left.webp" alt="" width="414" height="243">
       <img class="winter-scene__corner-branch" src="/season/winter/fir-top-right.webp" alt="">
@@ -16,6 +16,11 @@
 </template>
 
 <script setup>
+import { ref } from 'vue'
+import { useWinterEntrance } from '../composables/useWinterEntrance'
+const entranceRoot = ref(null)
+useWinterEntrance(entranceRoot, '.winter-scene__corner, .winter-scene__particles')
+
 // Fixed, deterministic particles avoid layout shifts and animation work in JavaScript.
 const particles = Array.from({ length: 36 }, (_, id) => ({
   id,

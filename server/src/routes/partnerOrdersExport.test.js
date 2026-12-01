@@ -55,11 +55,8 @@ test('all-orders Excel export matches the per-product template and preserves fin
       'номер заказа', 'дата/время', 'имя', 'номер', 'почта', 'доставка', 'статус', 'позиции', 'кол-во',
       'фулпрайс', 'итого', 'промокод', 'Партнер', '% скидки', 'после скидки', 'Итого заказа',
       '% комиссии', 'размер комиссии', 'способ оплаты', '% эквайринг', 'размер эквайринг',
-      'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль', 'Доставка для клиента'
+      'НДС', 'УСН', 'Прибыль грязь', 'себес шт', 'себес х кол-во', 'Прибыль'
     ])
-    assert.equal(summary.getRow(2).getCell(28).value, 450)
-    assert.equal(summary.getRow(3).getCell(28).value, null)
-    assert.match(summary.getRow(2).getCell(28).numFmt, /₽/)
     assert.equal(summary.getRow(2).getCell(1).value, order.id)
     assert.equal(summary.getRow(3).getCell(1).value, order.id)
     assert.deepEqual([summary.getRow(2).getCell(3).value, summary.getRow(3).getCell(3).value], ['Admin', 'Admin'])
@@ -103,29 +100,26 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const partnerWorkbook = new ExcelJS.Workbook()
     await partnerWorkbook.xlsx.load(Buffer.from(await partnerResponse.arrayBuffer()))
     const partnerSheet = partnerWorkbook.getWorksheet('Заказы')
-    assert.equal(partnerSheet.getRow(1).getCell(11).value, 'Доставка для клиента')
-    assert.equal(partnerSheet.getRow(2).getCell(11).value, 0)
-    assert.equal(partnerSheet.getRow(3).getCell(11).value, null)
     assert.equal(partnerSheet.getRow(1).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(2).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(1).getCell(8).value, 'Количество, шт.')
     assert.equal(partnerSheet.getRow(2).getCell(8).value, 2)
     assert.equal(partnerSheet.getRow(2).getCell(9).value, 13000)
     assert.equal(partnerSheet.getRow(3).getCell(9).value, 13000)
-    assert.deepEqual([partnerSheet.getRow(2).getCell(15).value, partnerSheet.getRow(3).getCell(15).value], [1141.2, 342.36])
-    assert.deepEqual([partnerSheet.getRow(2).getCell(16).value, partnerSheet.getRow(3).getCell(16).value], [250, 75])
-    assert.deepEqual([partnerSheet.getRow(2).getCell(18).value, partnerSheet.getRow(3).getCell(18).value], [500, 150])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(14).value, partnerSheet.getRow(3).getCell(14).value], [1141.2, 342.36])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(15).value, partnerSheet.getRow(3).getCell(15).value], [250, 75])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(17).value, partnerSheet.getRow(3).getCell(17).value], [500, 150])
     assert.deepEqual([partnerSheet.getRow(2).getCell(3).value, partnerSheet.getRow(3).getCell(3).value], ['Admin', 'Admin'])
     assert.deepEqual([partnerSheet.getRow(2).getCell(4).value, partnerSheet.getRow(3).getCell(4).value], [admin.email, admin.email])
     assert.equal(partnerSheet.getRow(2).getCell(8).numFmt, undefined)
     assert.match(partnerSheet.getRow(2).getCell(9).numFmt, /₽/)
-    assert.match(partnerSheet.getRow(2).getCell(23).value, /Товар, 10 мг × 2/)
-    assert.deepEqual(partnerSheet.autoFilter, 'A1:AD1')
+    assert.match(partnerSheet.getRow(2).getCell(22).value, /Товар, 10 мг × 2/)
+    assert.deepEqual(partnerSheet.autoFilter, 'A1:AC1')
     assert.equal(partnerSheet.getColumn(8).width, 13)
-    assert.deepEqual([partnerSheet.getColumn(20).width, partnerSheet.getColumn(21).width, partnerSheet.getColumn(22).width], [16, 17, 17])
-    assert.deepEqual([partnerSheet.getRow(2).getCell(25).value, partnerSheet.getRow(3).getCell(25).value], [10000, 3000])
-    assert.deepEqual([partnerSheet.getRow(2).getCell(26).value, partnerSheet.getRow(3).getCell(26).value], [8108.8, 2432.64])
-    assert.deepEqual([partnerSheet.getRow(2).getCell(27).value, partnerSheet.getRow(3).getCell(27).value], [4508.8, 1082.64])
+    assert.deepEqual([partnerSheet.getColumn(19).width, partnerSheet.getColumn(20).width, partnerSheet.getColumn(21).width], [16, 17, 17])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(24).value, partnerSheet.getRow(3).getCell(24).value], [10000, 3000])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(25).value, partnerSheet.getRow(3).getCell(25).value], [8108.8, 2432.64])
+    assert.deepEqual([partnerSheet.getRow(2).getCell(26).value, partnerSheet.getRow(3).getCell(26).value], [4508.8, 1082.64])
     assert.equal(partnerSheet.getRow(1).height, 64)
 
     const manualProduct = await db.product.create({ data: {
@@ -173,11 +167,10 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const partnerManualRows = [...partnerManual._rows].filter(row => row && row.number > 1 && row.getCell(1).value === manualOrder.id)
     assert.equal(partnerManualRows.length, 3)
     const partnerManualRow = partnerManualRows.find(row => row.getCell(7).value === 'Добавленный товар')
-    assert.equal(partnerManualRow.getCell(16).value, 0)
-    assert.equal(partnerManualRow.getCell(25).value, 15795)
-    assert.equal(partnerManualRow.getCell(28).value, 'Да, администратором')
-    assert.equal(partnerManualRow.getCell(29).value, 0)
-    assert.equal(partnerManualRow.getCell(30).value, 15795)
+    assert.equal(partnerManualRow.getCell(15).value, 0)
+    assert.equal(partnerManualRow.getCell(24).value, 15795)
+    assert.equal(partnerManualRow.getCell(28).value, 0)
+    assert.equal(partnerManualRow.getCell(29).value, 15795)
 
     const cashOrder = await db.order.create({ data: {
       userId: admin.id, partnerId: partner.id, total: 1000, paymentStatus: 'CASH_ON_DELIVERY',
@@ -194,7 +187,29 @@ test('all-orders Excel export matches the per-product template and preserves fin
     assert.equal(cashAllRow.getCell(27).value, null)
     const cashPartner = await reload(`http://127.0.0.1:${server.address().port}/api/admin/partners/${partner.id}/orders-export?format=xlsx`)
     const cashPartnerRow = cashPartner._rows.find(row => row?.number > 1 && row.getCell(1).value === cashOrder.id)
-    assert.equal(cashPartnerRow.getCell(13).value, 'Наличными при получении')
+    assert.equal(cashPartnerRow.getCell(12).value, 'Наличными при получении')
+    const courierOrder = await db.order.create({ data: {
+      userId: admin.id, total: 1590, discountAmount: 100, paymentStatus: 'PAID',
+      deliveryPrice: 690, deliveryTariffName: 'Курьер по Москве (внутренняя доставка)',
+      customerName: 'Admin', customerEmail: admin.email, customerPhone: '+79990000000',
+      items: { create: [{ productId: secondProduct.id, quantity: 1, price: 1000 }] }
+    } })
+    const cdekOrder = await db.order.create({ data: {
+      userId: admin.id, total: 1000, paymentStatus: 'PAID', deliveryPrice: 690,
+      deliveryTariffCode: 136, deliveryTariffName: 'ПВЗ СДЭК',
+      customerName: 'Admin', customerEmail: admin.email, customerPhone: '+79990000000',
+      items: { create: [{ productId: secondProduct.id, quantity: 1, price: 1000 }] }
+    } })
+    const courierSheet = await reload(`http://127.0.0.1:${server.address().port}/api/admin/partners/orders-export/all-orders?format=xlsx`)
+    assert.equal(courierSheet.columnCount, 27)
+    const courierRows = courierSheet._rows.filter(row => row?.number > 1 && row.getCell(1).value === courierOrder.id)
+    assert.equal(courierRows.length, 2)
+    const deliveryRow = courierRows.find(row => row.getCell(8).value === 'Доставка по Москве')
+    assert.equal(deliveryRow.getCell(9).value, 1)
+    assert.equal(deliveryRow.getCell(10).value, 690)
+    assert.equal(deliveryRow.getCell(15).value.result, 690)
+    assert.equal(courierRows.reduce((sum, row) => sum + row.getCell(15).value.result, 0), 1590)
+    assert.equal(courierSheet._rows.filter(row => row?.number > 1 && row.getCell(1).value === cdekOrder.id).length, 1)
   } finally {
     await db.$disconnect()
     await new Promise(resolve => server.close(resolve))
