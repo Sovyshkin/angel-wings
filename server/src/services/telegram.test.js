@@ -25,6 +25,7 @@ test('compact order shows promo, both point deductions and Moscow date', () => {
   assert.match(message, /клиент оплачивает СДЭКу отдельно \(1 553 ₽\)/)
   assert.match(message, /Дата:<\/b> 04\.12\.2026, 00:30 \(МСК\)/)
   assert.match(message, /Статус оплаты:<\/b> ✅ Оплачен/)
+  assert.match(message, /<b>Telegram:<\/b> <a href="tg:\/\/user\?id=123456789">Профиль клиента<\/a>/)
   assert.ok(message.indexOf('<b>Клиент:</b>') < message.indexOf('<b>Состав заказа:</b>'))
   assert.doesNotMatch(message, /🆕|👤|📦|💰/)
 })
@@ -46,6 +47,15 @@ test('handles pickup, missing contacts and non-promo points without duplicate di
   assert.match(message, /Комментарий:<\/b> &lt;b&gt;test&lt;\/b&gt;/)
   assert.match(message, /<b>Скидка:<\/b> 0 ₽/)
   assert.match(message, /<b>Промокод:<\/b> Промокод не введён/)
+  assert.match(message, /<b>Telegram:<\/b> Не указан/)
+})
+
+test('Telegram link accepts only a valid stored account ID', () => {
+  for (const telegramId of [null, '', '0', '-1', '123" onclick="bad']) {
+    const message = buildOrderMessage({ id: 1, user: { telegramId } })
+    assert.match(message, /<b>Telegram:<\/b> Не указан/)
+    assert.doesNotMatch(message, /tg:\/\/user/)
+  }
 })
 
 test('promo field always shows code terms or absence, without inventing a percentage for fixed discounts', () => {

@@ -127,6 +127,9 @@ function getDiscountLines(order) {
 
 export function buildOrderMessage(order) {
   const items = Array.isArray(order?.items) ? order.items : []
+  const telegramId = String(order?.user?.telegramId || '').trim()
+  const telegramLink = /^[1-9]\d*$/.test(telegramId)
+    ? `<a href="tg://user?id=${telegramId}">Профиль клиента</a>` : 'Не указан'
   const cdekDelivery = isRecipientPaidCdekDelivery(order)
   const deliveryPrice = Math.max(0, Number(order.deliveryPrice || 0))
   const userPoints = Math.max(0, Number(order.userPointsUsed || 0))
@@ -157,6 +160,7 @@ export function buildOrderMessage(order) {
     `• ${escapeHtml(order.customerName || '—')}`,
     `• ${escapeHtml(order.customerPhone || '—')}`,
     `• ${escapeHtml(order.customerEmail || '—')}`,
+    `<b>Telegram:</b> ${telegramLink}`,
     '',
     '<b>Состав заказа:</b>',
     lines.length ? lines.join('\n') : '• Позиции не найдены',
