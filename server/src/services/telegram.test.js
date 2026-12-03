@@ -2,7 +2,54 @@ import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import test from 'node:test'
 import axios from 'axios'
-import { notifyOrderToTelegram } from './telegram.js'
+import { buildOrderMessage, notifyOrderToTelegram } from './telegram.js'
+
+const plain = message => message.replace(/\u00a0|\u202f/g, ' ')
+
+test('detailed order shows promo, both point balances, Russian status and Moscow date', () => {
+  const message = plain(buildOrderMessage({ id: 1001, createdAt: '2026-12-03T21:30:00Z',
+    status: 'pending', paymentStatus: 'PAID', paymentType: 'card',
+    total: 11553, discountAmount: 1000, userPointsUsed: 200, partnerBonusAmount: 300,
+    promoCode: { code: 'SALE5' }, user: { telegramId: '123456789' },
+    customerName: 'Иван <Тест>', customerPhone: '+79000000000', customerEmail: 'test@example.com',
+    deliveryTariffCode: 136, deliveryTariffName: 'СДЭК', deliveryPrice: 1553,
+    deliveryPickupPoint: 'MSK1', shippingAddress: 'Москва, Тестовая, 1',
+    items: [{ product: { title: 'Товар & тест' }, dosage: '15мг', price: 6000, quantity: 2 }] }))
+  assert.match(message, /НОВЫЙ ЗАКАЗ #1001/)
+  assert.match(message, /Иван &lt;Тест&gt;/)
+  assert.match(message, /Товар &amp; тест \(15мг\) × 2 шт\. = 12 000 ₽/)
+  assert.match(message, /Сумма товаров:<\/b> 12 000 ₽/)
+  assert.match(message, /Скидка по промокоду:<\/b> −500 ₽/)
+  assert.match(message, /Баллы клиента:<\/b> списано 200 ₽/)
+  assert.match(message, /Баллы партнёра:<\/b> списано 300 ₽/)
+  assert.match(message, /Всего скидок и баллов:<\/b> −1 000 ₽/)
+  assert.match(message, /Итого к оплате:<\/b> 11 000 ₽/)
+  assert.match(message, /клиент оплачивает СДЭКу отдельно \(расчётная стоимость 1 553 ₽\)/)
+  assert.match(message, /Способ оплаты:<\/b> Картой/)
+  assert.match(message, /Дата:<\/b> 04\.12\.2026, 00:30 \(МСК\)/)
+  assert.match(message, /Статус:<\/b> Ожидает/)
+  assert.match(message, /tg:\/\/user\?id=123456789/)
+})
+
+test('internal Moscow delivery stays in total, CDEK charge of 690 is still external', () => {
+  const base = { id: 2, total: 10690, deliveryPrice: 690, items: [{ price: 10000, quantity: 1 }] }
+  const courier = plain(buildOrderMessage({ ...base, deliveryTariffName: 'Курьер по Москве (внутренняя доставка)', origin: 'ADMIN_MANUAL', paymentType: 'cash', status: 'PROCESSING' }))
+  assert.match(courier, /Курьер по Москве — 690 ₽/)
+  assert.match(courier, /Итого к оплате:<\/b> 10 690 ₽/)
+  assert.match(courier, /Добавлен вручную/)
+  assert.doesNotMatch(courier, /СДЭКу отдельно/)
+  const cdek = plain(buildOrderMessage({ ...base, deliveryTariffCode: 136 }))
+  assert.match(cdek, /Доставка:<\/b> СДЭК — оплачивается отдельно/)
+  assert.match(cdek, /Итого к оплате:<\/b> 10 000 ₽/)
+})
+
+test('handles pickup, missing contacts and non-promo points without duplicate discounts', () => {
+  const message = plain(buildOrderMessage({ id: 3, total: 0, deliveryTariffName: 'Самовывоз', userPointsUsed: 1000, discountAmount: 1000, notes: '<b>test</b>' }))
+  assert.match(message, /Самовывоз — бесплатно/)
+  assert.match(message, /Telegram:<\/b> Не указан/)
+  assert.match(message, /Комментарий:<\/b> &lt;b&gt;test&lt;\/b&gt;/)
+  assert.doesNotMatch(message, /<b>Скидка:<\/b>|Промокод:/)
+})
 
 test('relay notifications use a scoped TLS 1.2 agent and retain HMAC authentication', async () => {
   const originalPost = axios.post

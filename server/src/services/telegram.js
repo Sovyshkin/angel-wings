@@ -2,6 +2,7 @@ import https from 'node:https'
 import crypto from 'node:crypto'
 import { isIP } from 'node:net'
 import axios from 'axios'
+import { getOrderDisplayTotal } from '../utils/orderDisplayTotal.js'
 
 // The primary server can reach the relay through Cloudflare with TLS 1.2, while
 // its Node.js TLS 1.3 handshake stalls. Scope this compatibility setting to the
@@ -33,7 +34,8 @@ function formatDateTime(value) {
     month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
-    minute: '2-digit'
+    minute: '2-digit',
+    timeZone: 'Europe/Moscow'
   })
 }
 
@@ -43,6 +45,7 @@ function getDeliveryLabel(order) {
   const city = String(order?.deliveryCity || '').trim()
   const deliveryPrice = Number(order?.deliveryPrice || 0)
 
+  if (isRecipientPaidCdekDelivery(order)) return 'СДЭК'
   if (/курьер/i.test(tariffName) || /курьер/i.test(pickupName) || deliveryPrice === 690) {
     return 'Курьер по Москве'
   }
@@ -69,10 +72,12 @@ function getPaymentLabel(order) {
 
 function isRecipientPaidCdekDelivery(order) {
   const tariffName = String(order?.deliveryTariffName || '').toLowerCase()
+  if (/курьер по москве|внутренняя доставка|самовывоз/.test(tariffName)) return false
   return Boolean(
+    order?.deliveryTariffCode ||
     order?.deliveryPickupPoint ||
     order?.cdekOrderUuid ||
-    tariffName.includes('сдэк') ||
+    tariffName.includes('сдэк') || tariffName.includes('cdek') ||
     tariffName.includes('склад-склад')
   )
 }
@@ -105,7 +110,7 @@ function getDiscountLines(order) {
   const promoDiscount = Math.max(0, totalDiscountCents - partnerBonusCents - userPointsCents) / 100
   const promoCode = order?.promoCode
   if (!promoCode?.code) {
-    return totalDiscountCents > 0 ? [`<b>Скидка и баллы:</b> −${escapeHtml(formatMoney(totalDiscountCents / 100))}`] : []
+    return promoDiscount > 0 ? [`🎟 <b>Скидка:</b> −${escapeHtml(formatMoney(promoDiscount))}`] : []
   }
   return [
     `<b>Промокод:</b> ${escapeHtml(promoCode.code)}`,
@@ -113,41 +118,70 @@ function getDiscountLines(order) {
   ]
 }
 
-function buildOrderMessage(order) {
+function getOrderStatusLabel(status) {
+  return ({ PENDING: 'Ожидает', PROCESSING: 'В обработке', SHIPPED: 'Отправлен',
+    DELIVERED: 'Доставлен', RETURNED: 'Возврат', CANCELLED: 'Отменён',
+    CONFIRMED: 'Подтверждён', COMPLETED: 'Завершён' })[String(status || '').toUpperCase()] || 'Не указан'
+}
+
+function getPaymentMethodLabel(order) {
+  const methods = { card: 'Картой', sbp: 'СБП', tinkoff: 'T-Pay', dolyame: 'Долями',
+    digitalruble: 'Цифровой рубль', cash: 'Наличными', bank_transfer: 'Банковский перевод',
+    external_card: 'Картой вне сайта', external_sbp: 'СБП вне сайта',
+    cash_on_delivery: 'Наличными курьеру', prepaid: 'Оплачено ранее вне сайта',
+    discount: 'Баллы и скидки', no_payment: 'Без оплаты / подарок', other: 'Другой способ' }
+  return methods[String(order?.paymentType || '').toLowerCase()]
+    || (order?.paymentStatus === 'CASH_ON_DELIVERY' ? 'Наличными при получении' : 'Не выбран')
+}
+
+export function buildOrderMessage(order) {
   const items = Array.isArray(order?.items) ? order.items : []
+  const subtotalCents = items.reduce((sum, item) => sum + Math.round(Number(item.price || 0) * 100) * Number(item.quantity || 0), 0)
+  const cdekDelivery = isRecipientPaidCdekDelivery(order)
+  const deliveryPrice = Math.max(0, Number(order.deliveryPrice || 0))
+  const userPoints = Math.max(0, Number(order.userPointsUsed || 0))
+  const telegramId = String(order.user?.telegramId || '').trim()
+  const telegram = /^\d+$/.test(telegramId)
+    ? `<a href="tg://user?id=${telegramId}">Профиль клиента</a>` : 'Не указан'
   const lines = []
   for (const item of items) {
     const title = item?.product?.title || `Товар #${item?.productId || '—'}`
     const dosage = item?.dosage ? ` (${item.dosage})` : ''
     const qty = Number(item?.quantity || 0)
     const itemTotal = Number(item?.price || 0) * qty
-    lines.push(`• ${escapeHtml(title)}${escapeHtml(dosage)} — ${qty} шт, ${formatMoney(itemTotal)}`)
+    lines.push(`• ${escapeHtml(title)}${escapeHtml(dosage)} × ${qty} шт. = ${formatMoney(itemTotal)}`)
   }
 
   return [
-    '<b>Новый заказ</b>',
+    `🆕 <b>НОВЫЙ ЗАКАЗ #${order.id}</b>`,
     '',
-    `<b>Заказ:</b> #${order.id}`,
-    `<b>Дата:</b> ${escapeHtml(formatDateTime(order.createdAt))}`,
-    `<b>Сумма:</b> ${escapeHtml(formatMoney(order.total))}`,
-    ...getDiscountLines(order),
-    `<b>Статус оплаты:</b> ${escapeHtml(getPaymentLabel(order))}`,
-    ...getPartnerBonusLines(order),
-    `<b>Доставка:</b> ${escapeHtml(getDeliveryLabel(order))}`,
-    isRecipientPaidCdekDelivery(order) && Number(order?.deliveryPrice || 0) > 0
-      ? `<b>Оплата доставки:</b> клиент оплачивает СДЭКу отдельно (${escapeHtml(formatMoney(order.deliveryPrice))})`
-      : '',
-    `<b>Адрес:</b> ${escapeHtml(order.shippingAddress || order.deliveryPickupName || order.deliveryCity || '—')}`,
+    `👤 <b>Клиент:</b> ${escapeHtml(order.customerName || '—')}`,
+    `📞 <b>Телефон:</b> ${escapeHtml(order.customerPhone || '—')}`,
+    `📧 <b>Email:</b> ${escapeHtml(order.customerEmail || '—')}`,
+    `🔗 <b>Telegram:</b> ${telegram}`,
+    order.origin === 'ADMIN_MANUAL' ? '📝 <b>Источник:</b> Добавлен вручную в админке' : '',
     '',
-    '<b>Клиент:</b>',
-    `• ${escapeHtml(order.customerName || '—')}`,
-    `• ${escapeHtml(order.customerPhone || '—')}`,
-    `• ${escapeHtml(order.customerEmail || '—')}`,
-    '',
-    '<b>Состав заказа:</b>',
+    '📦 <b>Товары:</b>',
     lines.length ? lines.join('\n') : '• Позиции не найдены',
-    order?.notes ? `\n<b>Комментарий:</b> ${escapeHtml(order.notes)}` : ''
-  ].join('\n')
+    '',
+    `💰 <b>Сумма товаров:</b> ${formatMoney(subtotalCents / 100)}`,
+    ...getDiscountLines(order),
+    userPoints > 0 ? `⭐ <b>Баллы клиента:</b> списано ${formatMoney(userPoints)}` : '',
+    ...getPartnerBonusLines(order),
+    Number(order.discountAmount || 0) > 0 ? `🎟 <b>Всего скидок и баллов:</b> −${formatMoney(order.discountAmount)}` : '',
+    `🚚 <b>Доставка:</b> ${escapeHtml(getDeliveryLabel(order))} — ${cdekDelivery ? 'оплачивается отдельно' : deliveryPrice > 0 ? formatMoney(deliveryPrice) : 'бесплатно'}`,
+    `💵 <b>Итого к оплате:</b> ${formatMoney(getOrderDisplayTotal(order))}`,
+    '',
+    `💳 <b>Способ оплаты:</b> ${getPaymentMethodLabel(order)}`,
+    `<b>Статус оплаты:</b> ${escapeHtml(getPaymentLabel(order))}`,
+    `📍 <b>Адрес:</b> ${escapeHtml(order.shippingAddress || order.deliveryPickupName || order.deliveryCity || '—')}`,
+    order.deliveryPickupPoint ? `<b>Код ПВЗ:</b> ${escapeHtml(order.deliveryPickupPoint)}` : '',
+    cdekDelivery ? `<b>Оплата доставки:</b> клиент оплачивает СДЭКу отдельно${deliveryPrice > 0 ? ` (расчётная стоимость ${formatMoney(deliveryPrice)})` : ' (стоимость рассчитывается отдельно)'}` : '',
+    '',
+    `📅 <b>Дата:</b> ${escapeHtml(formatDateTime(order.createdAt))} (МСК)`,
+    `📊 <b>Статус:</b> ${getOrderStatusLabel(order.status)}`,
+    order?.notes ? `\n💬 <b>Комментарий:</b> ${escapeHtml(order.notes)}` : ''
+  ].filter((line, index, all) => line || (index > 0 && all[index - 1])).join('\n').trim()
 }
 
 function createRelaySignature(secret, timestamp, body) {

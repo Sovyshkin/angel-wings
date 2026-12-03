@@ -62,6 +62,7 @@ async function sendJob(job) {
   const order = await prisma.order.findUnique({
     where: { id: job.orderId },
     include: {
+      user: { select: { telegramId: true } },
       items: {
         include: {
           product: { select: { title: true, image: true } }
