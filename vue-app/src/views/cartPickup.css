@@ -208,6 +208,11 @@
   padding:24px clamp(16px,3vw,48px) 20px;
   min-height:560px;
 }
+/* Keep the viewport-sized workspace, but let the document scroll the
+   confirmation card above the fixed winter foreground. */
+:global(html[data-season="winter"]) .checkout-redesign.checkout-redesign--pickup {
+  margin-bottom:calc(220px + env(safe-area-inset-bottom,0px));
+}
 .checkout-pickup-page .checkout-pickup-workspace {
   border:1px solid var(--border);
   border-radius:20px;
@@ -274,6 +279,9 @@
   transform:none;
 }
 @media (max-width:767px) {
+  :global(html[data-season="winter"]) .checkout-redesign.checkout-redesign--pickup {
+    margin-bottom:calc(300px + env(safe-area-inset-bottom,0px));
+  }
   .checkout-redesign.checkout-redesign--pickup {
     padding:16px 12px max(12px,env(safe-area-inset-bottom));
     min-height:0;
