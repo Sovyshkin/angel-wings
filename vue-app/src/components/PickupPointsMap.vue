@@ -27,8 +27,7 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { distanceKm, pickupCoordinates } from '../utils/pickupMap'
 import { loadYandexMaps } from '../utils/yandexMaps'
-
-const apiKey = import.meta.env.VITE_YANDEX_MAPS_API_KEY?.trim()
+import { resolvePickupMapKey } from '../utils/pickupMapConfig'
 
 const props = defineProps({
   points: { type: Array, default: () => [] },
@@ -113,12 +112,14 @@ function renderUser() {
 onMounted(async () => {
   await nextTick()
   if (!mapElement.value || unmounted) return
-  if (!apiKey) {
-    console.warn('[PickupPointsMap] VITE_YANDEX_MAPS_API_KEY отсутствует в сборке vue-app')
-    mapState.value = 'missing-key'
-    return
-  }
   try {
+    const apiKey = await resolvePickupMapKey(import.meta.env.VITE_YANDEX_MAPS_API_KEY)
+    if (unmounted) return
+    if (!apiKey) {
+      console.warn('[PickupPointsMap] Ключ JavaScript API отсутствует в сборке и настройках API')
+      mapState.value = 'missing-key'
+      return
+    }
     ymaps = await loadYandexMaps(apiKey)
     if (unmounted || !mapElement.value) return
     map = new ymaps.Map(mapElement.value, {

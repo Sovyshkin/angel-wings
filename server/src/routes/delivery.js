@@ -6,8 +6,13 @@ import { extractCdekMessages, extractLatestCdekStatus, mapCdekStatusToLocal } fr
 import { authenticate, requireAdmin } from '../middleware/auth.js'
 import { ensureFavoritePickupPointsTable, favoritePickupFromCdek, MAX_FAVORITE_PICKUPS } from '../utils/favoritePickupPoints.js'
 import { normalizeCitySearch, searchCdekCities } from '../utils/citySearch.js'
+import { publicMapConfig } from '../utils/publicMapConfig.js'
 
 const router = express.Router()
+router.get('/map-config', (req, res) => {
+  res.set('Cache-Control', 'no-store')
+  res.json(publicMapConfig())
+})
 const prisma = new PrismaClient()
 const citySearchCache = new Map()
 

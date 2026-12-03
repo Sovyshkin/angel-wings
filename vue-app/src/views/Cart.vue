@@ -140,7 +140,7 @@
                       @nearest="findNearestPickup"
                     />
         </div>
-        <aside class="checkout-pickup-sidebar" aria-label="Поиск и список пунктов выдачи">
+        <aside class="checkout-pickup-sidebar" tabindex="0" aria-label="Поиск и список пунктов выдачи">
           <button type="button" class="checkout-sheet-handle" @click="cyclePickupSheet">{{ pickupSheetState === 'full' ? 'Свернуть список' : 'Показать пункты' }} <span aria-hidden="true">↕</span></button>
           <div class="checkout-pickup-tools">
             <OrderPickupHistory :authenticated="authStore.isAuthenticated" :points="orderedPickups" :loading="orderedPickupsLoading" :error="orderedPickupsError" :active-code="pickupPreviewPoint?.code || ''" :loading-code="recentPickupLoadingCode" :busy="Boolean(recentPickupLoadingCode) || loadingPickup || loadingDelivery" @select="selectRecentPickup" @retry="loadRecentDeliveryHistory"/>

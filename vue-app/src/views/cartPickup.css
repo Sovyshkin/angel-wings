@@ -28,6 +28,11 @@
   display:flex;
   flex-direction:column;
   padding:20px 0 0 24px;
+  overflow-y:auto;
+  overscroll-behavior-y:contain;
+  scrollbar-width:thin;
+  scrollbar-color:var(--accent) transparent;
+  scroll-padding-block:16px;
 }
 .checkout-pickup-tools {
   flex:none;
@@ -55,7 +60,7 @@
   padding-inline:12px;
 }
 .checkout-pickup-results {
-  flex:1;
+  flex:none;
   min-height:0;
   display:flex;
   flex-direction:column;
@@ -92,6 +97,19 @@
 .checkout-pickup-results .pickup-list {
   scrollbar-width:thin;
 }
+/* One scroll owner: tall history/search controls must not squeeze the list
+   below the workspace's clipped edge or create a nested scroll trap. */
+.checkout-pickup-page .checkout-pickup-results .pickup-explorer__list-column {
+  flex:none;
+}
+.checkout-pickup-page .checkout-pickup-sidebar .pickup-list {
+  flex:none;
+  max-height:none;
+  overflow:visible;
+  padding-bottom:20px;
+}
+.checkout-pickup-sidebar > * { flex-shrink:0; }
+.checkout-pickup-sidebar:focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
 .checkout-pickup-page .checkout-pickup-results .pickup-explorer__count {
   border-top:1px solid var(--border);
   padding:12px 0;
