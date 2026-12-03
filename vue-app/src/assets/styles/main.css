@@ -50,6 +50,7 @@
 }
 
 :root {
+  color-scheme: dark;
   --bg-primary: #0a0a10;
   --bg-secondary: #121218;
   --bg-card: #18181f;
@@ -81,6 +82,7 @@
 }
 
 [data-theme="light"] {
+  color-scheme: light;
   --bg-primary: #f5f5f7;
   --bg-secondary: #ffffff;
   --bg-card: #ffffff;
@@ -283,6 +285,18 @@ input, textarea, select {
 
 .input::placeholder {
   color: var(--text-muted);
+}
+
+/* Browser autofill must follow the selected theme, including focused fields.
+   An inset fill covers Chromium/Safari's forced autofill background. */
+:is(input, textarea):is(:autofill, :-webkit-autofill) {
+  -webkit-text-fill-color: var(--text-primary) !important;
+  caret-color: var(--text-primary);
+  box-shadow: inset 0 0 0 1000px var(--bg-secondary) !important;
+}
+
+.input:is(:autofill, :-webkit-autofill):focus {
+  box-shadow: inset 0 0 0 1000px var(--bg-secondary), 0 0 0 3px var(--accent-dim) !important;
 }
 
 .page-title {
