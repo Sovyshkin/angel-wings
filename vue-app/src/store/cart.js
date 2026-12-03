@@ -131,6 +131,11 @@ export const useCartStore = defineStore('cart', () => {
           : `Товар «${item.title}» больше недоступен`)
         continue
       }
+      // The response stock is specific to the selected dosage.
+      if (Number.isFinite(Number(line.stock)) && line.stock != null && item.stock !== Number(line.stock)) {
+        item.stock = Math.max(0, Number(line.stock))
+        updated = true
+      }
       const currentPrice = Number(line.price)
       if (!Number.isFinite(currentPrice) || currentPrice < 0) continue
       if (Math.round(Number(item.price) * 100) !== Math.round(currentPrice * 100)) {

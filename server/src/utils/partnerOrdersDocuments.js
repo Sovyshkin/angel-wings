@@ -34,7 +34,8 @@ export async function createPartnerOrdersDocx(report) {
 
   for (const order of report.orders) {
     children.push(new Paragraph({
-      text: `Заказ №${order.id}  ·  ${order.partnerName}`,
+      text: `Заказ №${order.id}  ·  ${order.partnerName}${order.origin === 'ADMIN_MANUAL' ? '  ·  Ручной заказ' : ''}`,
+      shading: order.origin === 'ADMIN_MANUAL' ? { type: ShadingType.CLEAR, fill: 'FFF2CC' } : undefined,
       heading: HeadingLevel.HEADING_2,
       keepWithNext: true,
       spacing: { before: 200, after: 80 }
@@ -110,9 +111,9 @@ export async function createPartnerOrdersPdf(report) {
   for (const order of report.orders) {
     ensureSpace(report.showCustomer ? 145 : 125)
     const startY = doc.y
-    doc.roundedRect(42, startY, pageWidth, 29, 5).fill('#E8EDF7')
+    doc.roundedRect(42, startY, pageWidth, 29, 5).fill(order.origin === 'ADMIN_MANUAL' ? '#FFF2CC' : '#E8EDF7')
     doc.fillColor('#17223C').fontSize(11)
-    textWithFont(doc, `Заказ №${order.id}  ·  ${order.partnerName}`, { x: 50, y: startY + 7, width: pageWidth - 16 })
+    textWithFont(doc, `Заказ №${order.id}  ·  ${order.partnerName}${order.origin === 'ADMIN_MANUAL' ? '  ·  Ручной заказ' : ''}`, { x: 50, y: startY + 7, width: pageWidth - 16 })
     doc.y = Math.max(doc.y, startY + 36)
     doc.fillColor('#647087').fontSize(8.5)
     textWithFont(doc, `${date(order.createdAt)}  ·  ${order.status}  ·  ${order.paymentStatus}  ·  ${order.paymentType || 'Способ неизвестен'}  ·  ${order.promoCode || 'без промокода'}`, { x: 50, y: doc.y, width: pageWidth - 16 })

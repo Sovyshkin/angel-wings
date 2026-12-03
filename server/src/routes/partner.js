@@ -1,3 +1,4 @@
+import { applyOrderFilters, applyOrderSearch } from '../utils/orderFilters.js'
 import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
 import ExcelJS from 'exceljs'
@@ -8,6 +9,7 @@ import { calculatePartnerBalance } from '../utils/partnerBalance.js'
 import { findUserByEmail, normalizeEmail } from '../utils/userEmail.js'
 import emailService from '../services/email.js'
 import { allocateOrderFinancials, allocateReportItems, formatOrderComposition, getOrderProductCost, getOrderReportAmounts, getReportOrderWhere, getReportPartnerName } from '../utils/partnerOrdersReport.js'
+import { getOrderDisplayTotal } from '../utils/orderDisplayTotal.js'
 import { getPaymentTypeLabel } from '../utils/paymentAcquiring.js'
 import { getAcquiringSettings } from '../utils/acquiringSettings.js'
 import { createPartnerOrdersDocx, createPartnerOrdersPdf } from '../utils/partnerOrdersDocuments.js'
@@ -15,6 +17,12 @@ import { parseReportPeriod } from '../utils/reportPeriod.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+const MANUAL_ORDER_FILL = 'FFFFF2CC'
+function highlightManualOrderRow(row, columns) {
+  for (let column = 1; column <= columns; column++) {
+    row.getCell(column).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MANUAL_ORDER_FILL } }
+  }
+}
 
 function normalizePromoCodeValue(code) {
   return String(code || '').trim().toUpperCase()
@@ -977,8 +985,9 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
     if (!['xlsx', 'docx', 'pdf'].includes(format)) {
       return res.status(400).json({ error: 'Доступные форматы: xlsx, docx, pdf' })
     }
-    const periodWhere = parseReportPeriod(req.query)
-    const periodLabel = req.query.dateFrom && req.query.dateTo ? ` · ${req.query.dateFrom} — ${req.query.dateTo}` : ''
+    const searching = Boolean(String(req.query.q || '').trim())
+    const periodWhere = parseReportPeriod(searching ? {} : req.query)
+    const periodLabel = !searching && req.query.dateFrom && req.query.dateTo ? ` · ${req.query.dateFrom} — ${req.query.dateTo}` : ''
     const partners = await prisma.partner.findMany({
       select: {
         id: true,
@@ -989,7 +998,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
     const partnerById = new Map(partners.map(partner => [partner.id, partner]))
     const promoById = new Map(partners.flatMap(partner => partner.promoCodes.map(promo => [promo.id, { partnerId: partner.id, code: promo.code }])))
     const orders = await prisma.order.findMany({
-      where: { ...getReportOrderWhere(allOrders, [...promoById.keys()]), ...periodWhere },
+      where: await applyOrderSearch(prisma, await applyOrderFilters(prisma, req.query, { ...getReportOrderWhere(allOrders, [...promoById.keys()]), ...periodWhere, ...(req.query.status ? { status: String(req.query.status) } : {}), ...(req.query.favorites === 'true' ? { isFavorite: true } : {}) }), req.query.q),
       include: {
         items: { include: { product: { select: { title: true, sku: true, costPrice: true, specs: true } } } },
         commission: { select: { partnerId: true, amount: true, percentage: true } }
@@ -1006,6 +1015,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
       return {
         id: order.id,
         createdAt: order.createdAt,
+        origin: order.origin,
         partnerName: getReportPartnerName(partner, partnerId),
         partnerEmail: partner?.user?.email || '',
         customerName: order.customerName || '',
@@ -1015,7 +1025,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
         status: getOrderStatusLabel(order.status),
         paymentStatus: getPaymentStatusLabel(order.paymentStatus),
         paymentType: getPaymentTypeLabel(order.paymentType),
-        total: Number(order.total || 0),
+        total: getOrderDisplayTotal(order),
         deliveryPrice: Number(order.deliveryPrice ?? 0),
         productCost: getOrderProductCost(order),
         ...amounts,
@@ -1125,12 +1135,13 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
         summaryRow.height = Math.max(20, Math.ceil(productName.length / 35) * 16)
       })
       order.items.forEach((item, index) => {
-        detail.addRow([
+        const detailRow = detail.addRow([
           index === 0 ? order.id : null, index === 0 ? order.createdAt : null, index === 0 ? order.partnerName : null,
           item.title, item.sku, item.quantity, item.price,
           item.gross, item.discount, item.net, item.unitCost, item.cost,
           item.manuallyAdded ? 'Да, администратором' : 'Нет'
         ])
+        if (order.origin === 'ADMIN_MANUAL') highlightManualOrderRow(detailRow, 13)
       })
     }
 
@@ -1163,6 +1174,12 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
       for (const col of [9, 10, 14]) summary.getRow(rowIndex).getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFCFE2F3' } }
       for (const col of [17, 20, 25]) summary.getRow(rowIndex).getCell(col).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFC9DAF8' } }
     }
+
+    const manualOrderIds = new Set(orders.filter(order => order.origin === 'ADMIN_MANUAL').map(order => order.id))
+    summary.eachRow((row, number) => {
+      if (number > 1 && manualOrderIds.has(row.getCell(1).value)) highlightManualOrderRow(row, 27)
+    })
+    for (const sheet of [summary, detail]) sheet.getCell('A1').note = 'Светло-жёлтые строки — заказы, созданные вручную в админке.'
 
     const fileName = `${allOrders ? 'all-orders' : 'partners-orders'}-${new Date().toISOString().slice(0, 10)}.xlsx`
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
@@ -1230,12 +1247,13 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
         return {
           id: order.id,
           createdAt: order.createdAt,
+          origin: order.origin,
           partnerName: partner.user?.name || `Партнёр #${partner.id}`,
           promoCode: promoCodeById.get(order.promoCodeId) || '',
           status: getOrderStatusLabel(order.status),
           paymentStatus: getPaymentStatusLabel(order.paymentStatus),
           paymentType: getPaymentTypeLabel(order.paymentType),
-          total: Number(order.total || 0),
+          total: getOrderDisplayTotal(order),
           deliveryPrice: Number(order.deliveryPrice ?? 0),
           productCost: getOrderProductCost(order),
           ...amounts,
@@ -1327,7 +1345,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
         }
         const firstItem = index === 0
         const orderValue = value => firstItem ? value : null
-        sheet.addRow({
+        const reportRow = sheet.addRow({
           id: order.id,
           createdAt: order.createdAt,
           customerName: order.user?.name || order.customerName || '—',
@@ -1336,7 +1354,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           promoCode: promoCodeById.get(order.promoCodeId) || '—',
           productName: item?.product?.title || (item ? `Товар #${item.productId}` : '—'),
           quantity: item?.quantity ?? null,
-          total: Number(order.total || 0),
+          total: getOrderDisplayTotal(order),
           discountAmount: orderValue(Number(order.discountAmount || 0)),
           status: getOrderStatusLabel(order.status),
           paymentStatus: line?.externalPaid && !line?.sitePaid ? 'Вне сайта (не подтверждено)' : getPaymentStatusLabel(order.paymentStatus),
@@ -1358,6 +1376,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           sitePaid: positionAmounts.sitePaid,
           externalPaid: positionAmounts.externalPaid
         })
+        if (order.origin === 'ADMIN_MANUAL') highlightManualOrderRow(reportRow, sheet.columns.length)
       })
     })
     sheet.addRow({ productName: 'Итого по выгрузке', productCost: orders.reduce((sum, order) => Math.round((sum + getOrderProductCost(order)) * 100) / 100, 0) })
@@ -1367,6 +1386,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
     header.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF20283F' } }
     header.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true }
     header.height = 64
+    sheet.getCell('A1').note = 'Светло-жёлтые строки — заказы, созданные вручную в админке.'
     sheet.autoFilter = { from: 'A1', to: 'AC1' }
 
     sheet.eachRow((row, rowNumber) => {

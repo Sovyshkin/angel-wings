@@ -36,7 +36,7 @@ test('all-orders Excel export matches the per-product template and preserves fin
       title: 'Второй товар', slug: 'export-cost-test-second', description: '', price: 1000, costPrice: 450
     } })
     const order = await db.order.create({ data: {
-      userId: admin.id, total: 13000, deliveryPrice: 450, deliveryCost: 900, paymentStatus: 'PAID', customerName: 'Admin',
+      userId: admin.id, origin: 'ADMIN_MANUAL', total: 13000, deliveryPrice: 450, deliveryCost: 900, paymentStatus: 'PAID', customerName: 'Admin',
       customerEmail: admin.email, customerPhone: '+79990000000',
       items: { create: [
         { productId: product.id, dosage: '10 мг', quantity: 2, price: 5000 },
@@ -88,6 +88,8 @@ test('all-orders Excel export matches the per-product template and preserves fin
     assert.equal(items.getRow(1).getCell(6).value, 'Количество, шт.')
     assert.equal(items.getRow(2).getCell(11).value, 1800)
     assert.equal(items.getRow(2).getCell(12).value, 3600)
+    for (const column of [1, 8, 16, 27]) assert.equal(summary.getRow(2).getCell(column).fill.fgColor.argb, 'FFFFF2CC')
+    assert.equal(items.getRow(2).getCell(4).fill.fgColor.argb, 'FFFFF2CC')
     const partnerUser = await db.user.create({ data: { email: 'partner@export.test', password: 'unused', name: 'Partner', role: 'PARTNER' } })
     const partner = await db.partner.create({ data: { userId: partnerUser.id, referralCode: 'EXPORT-PARTNER' } })
     await db.partnerCommission.create({ data: { partnerId: partner.id, orderId: order.id, userId: admin.id, amount: 650, percentage: 5 } })
@@ -100,6 +102,7 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const partnerWorkbook = new ExcelJS.Workbook()
     await partnerWorkbook.xlsx.load(Buffer.from(await partnerResponse.arrayBuffer()))
     const partnerSheet = partnerWorkbook.getWorksheet('Заказы')
+    assert.equal(partnerSheet.getRow(2).getCell(7).fill.fgColor.argb, 'FFFFF2CC')
     assert.equal(partnerSheet.getRow(1).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(2).getCell(7).value, 'Товар')
     assert.equal(partnerSheet.getRow(1).getCell(8).value, 'Количество, шт.')
@@ -150,6 +153,7 @@ test('all-orders Excel export matches the per-product template and preserves fin
     const allManual = await reload(`http://127.0.0.1:${server.address().port}/api/admin/partners/orders-export/all-orders?format=xlsx`)
     const manualRows = [...allManual._rows].filter(row => row && row.number > 1 && row.getCell(1).value === manualOrder.id)
     assert.equal(manualRows.length, 3)
+    assert.notEqual(manualRows[0].getCell(1).fill?.fgColor?.argb, 'FFFFF2CC')
     const manualRow = manualRows.find(row => String(row.getCell(8).value).includes('Добавленный товар'))
     assert.ok(manualRow)
     assert.match(manualRow.getCell(8).value, /добавлено вручную, оплата вне сайта/)
@@ -195,10 +199,10 @@ test('all-orders Excel export matches the per-product template and preserves fin
       items: { create: [{ productId: secondProduct.id, quantity: 1, price: 1000 }] }
     } })
     const cdekOrder = await db.order.create({ data: {
-      userId: admin.id, total: 1000, paymentStatus: 'PAID', deliveryPrice: 690,
+      userId: admin.id, total: 22057, paymentAmount: 22057, discountAmount: 5400, paymentStatus: 'PAID', paymentType: 'card', deliveryPrice: 457,
       deliveryTariffCode: 136, deliveryTariffName: 'ПВЗ СДЭК',
       customerName: 'Admin', customerEmail: admin.email, customerPhone: '+79990000000',
-      items: { create: [{ productId: secondProduct.id, quantity: 1, price: 1000 }] }
+      items: { create: [{ productId: secondProduct.id, quantity: 1, price: 27000 }] }
     } })
     const courierSheet = await reload(`http://127.0.0.1:${server.address().port}/api/admin/partners/orders-export/all-orders?format=xlsx`)
     assert.equal(courierSheet.columnCount, 27)
@@ -209,7 +213,20 @@ test('all-orders Excel export matches the per-product template and preserves fin
     assert.equal(deliveryRow.getCell(10).value, 690)
     assert.equal(deliveryRow.getCell(15).value.result, 690)
     assert.equal(courierRows.reduce((sum, row) => sum + row.getCell(15).value.result, 0), 1590)
-    assert.equal(courierSheet._rows.filter(row => row?.number > 1 && row.getCell(1).value === cdekOrder.id).length, 1)
+    const cdekRows = courierSheet._rows.filter(row => row?.number > 1 && row.getCell(1).value === cdekOrder.id)
+    assert.equal(cdekRows.length, 1)
+    assert.equal(cdekRows[0].getCell(15).value.result, 21600)
+    assert.equal(cdekRows[0].getCell(16).value, 21600)
+    assert.equal(cdekRows[0].getCell(21).value, 540)
+    assert.equal((await db.order.findUnique({ where: { id: cdekOrder.id } })).total, 22057)
+    assert.ok(courierRows.every(row => row.getCell(16).value === 1590))
+    for (const format of ['pdf', 'docx']) {
+      const document = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/partners/orders-export/all-orders?format=${format}`, {
+        headers: { Authorization: `Bearer ${jwt.sign({ userId: admin.id, purpose: 'session' }, process.env.JWT_SECRET)}` }
+      })
+      assert.equal(document.status, 200)
+      assert.ok((await document.arrayBuffer()).byteLength > 1000)
+    }
   } finally {
     await db.$disconnect()
     await new Promise(resolve => server.close(resolve))

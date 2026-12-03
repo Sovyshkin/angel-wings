@@ -1,0 +1,239 @@
+/* One optical material for checkout only. Nested controls do not blur again. */
+.checkout-redesign .checkout-wizard {
+  --glass-ink:#f2f6ff;
+  --glass-secondary:#bfcee6;
+  --glass-quiet:#a8bdd9;
+  --glass-line:rgba(185,210,255,.25);
+  --glass-edge:rgba(208,227,255,.52);
+  --glass-highlight:rgba(205,226,255,.17);
+  --glass-reflection:rgba(123,177,255,.10);
+  --glass-base:rgba(12,28,54,.54);
+  --glass-top:rgba(53,78,120,.40);
+  --glass-bottom:rgba(17,35,67,.63);
+  --glass-input:rgba(6,19,42,.35);
+  --glass-selected:rgba(127,157,236,.27);
+  --glass-button-start:#e0e9ff;
+  --glass-button-end:#aabff5;
+  --glass-button-ink:#172b50;
+  --glass-shadow:rgba(0,8,24,.23);
+  color:var(--glass-ink);
+}
+[data-theme="light"] .checkout-redesign .checkout-wizard {
+  --glass-ink:#182e51;
+  --glass-secondary:#435f84;
+  --glass-quiet:#506d93;
+  --glass-line:rgba(92,132,195,.28);
+  --glass-edge:rgba(255,255,255,.95);
+  --glass-highlight:rgba(255,255,255,.66);
+  --glass-reflection:rgba(135,184,255,.16);
+  --glass-base:rgba(244,250,255,.57);
+  --glass-top:rgba(255,255,255,.67);
+  --glass-bottom:rgba(221,235,255,.56);
+  --glass-input:rgba(255,255,255,.43);
+  --glass-selected:rgba(136,175,245,.22);
+  --glass-button-start:#dce9ff;
+  --glass-button-end:#afc8fb;
+  --glass-shadow:rgba(40,78,137,.09);
+}
+.checkout-redesign .checkout-wizard .checkout-glass {
+  position:relative;
+  isolation:isolate;
+  border:1px solid var(--glass-line);
+  border-radius:24px;
+  background:
+    radial-gradient(ellipse at 18% 0%,var(--glass-highlight),transparent 56%),
+    radial-gradient(ellipse at 95% 100%,var(--glass-reflection),transparent 52%),
+    linear-gradient(155deg,var(--glass-top),var(--glass-base) 48%,var(--glass-bottom));
+  -webkit-backdrop-filter:blur(22px) saturate(145%);
+  backdrop-filter:blur(22px) saturate(145%);
+  box-shadow:inset 0 1px 1px var(--glass-highlight),inset 0 -1px 2px var(--glass-highlight),0 12px 40px var(--glass-shadow);
+}
+.checkout-redesign .checkout-wizard .checkout-glass::before,
+.checkout-redesign .checkout-wizard .checkout-glass::after {
+  content:"";
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+  user-select:none;
+  z-index:-1;
+}
+.checkout-redesign .checkout-wizard .checkout-glass::before {
+  background:radial-gradient(ellipse at 8% 0%,var(--glass-highlight),transparent 42%),radial-gradient(ellipse at 88% 100%,var(--glass-reflection),transparent 44%);
+  animation:checkout-glass-light 14s ease-in-out infinite alternate;
+}
+.checkout-redesign .checkout-wizard .checkout-glass::after {
+  padding:1px;
+  background:linear-gradient(135deg,var(--glass-edge),transparent 32%,transparent 60%,var(--glass-edge));
+  -webkit-mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  -webkit-mask-composite:xor;
+  mask-composite:exclude;
+}
+@keyframes checkout-glass-light { from {opacity:.4} to {opacity:.85} }
+/* Opaque fallback keeps the same lighting and legible text without backdrop blur. */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+  .checkout-redesign .checkout-wizard .checkout-glass { background-color:#162b4b; }
+  [data-theme="light"] .checkout-redesign .checkout-wizard .checkout-glass { background-color:#edf5ff; }
+}
+.checkout-redesign .checkout-wizard .wizard-stage { border-radius:24px; }
+.checkout-redesign .checkout-wizard .wizard-order-summary { position:sticky; }
+.checkout-redesign .checkout-wizard .wizard-order-summary::before {
+  background:radial-gradient(ellipse at 4% 0%,var(--glass-highlight),transparent 62%),radial-gradient(ellipse at 85% 100%,var(--glass-reflection),transparent 45%);
+}
+.checkout-redesign .checkout-wizard :is(.wizard-stage-heading h2,.wizard-order-summary h2,.item-info h4,.summary-row,.option-content strong) { color:var(--glass-ink); }
+.checkout-redesign .checkout-wizard :is(.wizard-heading p,.wizard-eyebrow,.wizard-stage-heading>span,.wizard-cart-table-head,.item-category,.item-dosage,.checkout-unit-price,.required-note,.form-group label,.wizard-summary-hint,.wizard-recipient dt,.consent-item,.delivery-detail-row>span:first-child,.option-content>span,.option-price,.checkout-offer-card__balance,.pickup-courier-note) { color:var(--glass-secondary); }
+.checkout-redesign .checkout-wizard :is(.cart-item,.checkout-offer-card,.wizard-recipient,.wizard-summary-hint,.delivery-details-card) { border-color:var(--glass-line); }
+.checkout-redesign .checkout-wizard :is(.checkout-form,.checkout-form__content,.checkout-form__offers,.checkout-offer-card,.cart__items,.cart-item,.cart__summary-financial) { background:transparent; box-shadow:none; }
+.checkout-redesign .checkout-wizard .wizard-order-summary .summary-row { border-bottom:1px solid var(--glass-line); }
+.checkout-redesign .checkout-wizard .wizard-order-summary .summary-total {
+  flex-direction:row;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  min-height:76px;
+  padding:18px;
+  border-radius:18px;
+  border:1px solid var(--glass-edge);
+  background:radial-gradient(ellipse at 10% 0%,var(--glass-highlight),transparent 70%),linear-gradient(115deg,rgba(137,166,245,.34),rgba(92,130,220,.19) 52%,rgba(163,187,255,.30));
+  box-shadow:inset 0 1px 3px var(--glass-highlight),inset 0 -3px 14px var(--glass-reflection),0 4px 20px rgba(95,128,230,.08);
+}
+.checkout-redesign .checkout-wizard .wizard-order-summary .summary-total>span:first-child { font:500 13px/1.5 var(--font-body); color:var(--glass-ink); max-width:110px; }
+.checkout-redesign .checkout-wizard .wizard-order-summary .total-value { font:600 clamp(22px,1.9vw,30px)/1.2 var(--font-body); white-space:nowrap; letter-spacing:-.03em; color:var(--glass-ink); }
+/* Controls borrow highlights from the parent material, without nested blur. */
+.checkout-redesign .checkout-wizard .wizard-stage :is(.checkout-glass-field,.promo-code-input,.checkout-points-input,.input,.courier-address-input,.courier-detail-input,.quantity-selector,.courier-housing-option) {
+  background:linear-gradient(135deg,var(--glass-highlight),transparent 70%),var(--glass-input);
+  border:1px solid var(--glass-line);
+  box-shadow:inset 0 1px 0 var(--glass-highlight),inset 0 2px 6px rgba(0,10,35,.07);
+  color:var(--glass-ink);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-glass-field :is(input,textarea) { color:var(--glass-ink); background:transparent; }
+.checkout-redesign .checkout-wizard .wizard-stage :is(input,textarea)::placeholder { color:var(--glass-quiet); opacity:1; }
+.checkout-redesign .checkout-wizard .wizard-stage :is(.checkout-glass-field:focus-within,input.input:focus,textarea.input:focus) {
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px 0 var(--glass-highlight),0 0 0 3px var(--glass-selected);
+  outline:none;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-glass-field--error { border-color:var(--error,#f28c96); }
+.checkout-redesign .checkout-wizard .wizard-stage .delivery-type-option {
+  background:linear-gradient(120deg,var(--glass-highlight),transparent 75%),var(--glass-input);
+  border-color:var(--glass-line);
+  box-shadow:inset 0 1px 0 var(--glass-highlight);
+}
+.checkout-redesign .checkout-wizard .wizard-stage .delivery-type-option.selected {
+  background:radial-gradient(ellipse at 5% 0%,var(--glass-highlight),transparent 70%),linear-gradient(115deg,var(--glass-selected),var(--glass-reflection));
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px 1px var(--glass-highlight),inset 0 -1px 5px var(--glass-reflection),0 4px 14px var(--glass-shadow);
+}
+.checkout-redesign .checkout-wizard :is(.wizard-next-button,.wizard-stage .promo-code-controls .btn-primary) {
+  color:var(--glass-button-ink);
+  background:linear-gradient(135deg,var(--glass-button-start),var(--glass-button-end));
+  border:1px solid rgba(232,241,255,.72);
+  box-shadow:inset 0 1px 2px #ffffffa6,inset 0 -2px 5px #799bd942,0 6px 20px #7198ef1a;
+  transition:box-shadow .25s ease,filter .25s ease;
+}
+.checkout-redesign .checkout-wizard .wizard-next-button:hover:not(:disabled) { filter:brightness(1.05); box-shadow:inset 0 1px 3px #ffffffcc,0 7px 24px #7198ef33; transform:none; }
+.checkout-redesign .checkout-wizard .wizard-back-button {
+  color:var(--glass-ink);
+  background:linear-gradient(140deg,var(--glass-highlight),transparent),var(--glass-input);
+  border-color:var(--glass-line);
+  box-shadow:inset 0 1px 0 var(--glass-highlight);
+}
+@media (max-width:1280px) {
+  .checkout-redesign .checkout-wizard .wizard-order-summary .summary-total { flex-wrap:wrap; }
+}
+@media (max-width:1023px) {
+  .checkout-redesign .checkout-wizard .wizard-order-summary { position:static; }
+}
+@media (max-width:767px) {
+  .checkout-redesign .checkout-wizard .checkout-glass { border-radius:18px; -webkit-backdrop-filter:blur(12px) saturate(125%); backdrop-filter:blur(12px) saturate(125%); }
+  .checkout-redesign .checkout-wizard .checkout-glass::before { animation:none; }
+  .checkout-redesign .checkout-wizard .wizard-order-summary .summary-total { flex-wrap:nowrap; padding:16px; }
+  .checkout-redesign .checkout-wizard .wizard-order-summary .total-value { font-size:24px; }
+  .checkout-redesign .checkout-wizard .wizard-navigation { background:linear-gradient(145deg,var(--glass-top),var(--glass-bottom)),var(--bg-primary); border-color:var(--glass-line); }
+}
+@media (prefers-reduced-motion:reduce) {
+  .checkout-redesign .checkout-wizard .checkout-glass::before { animation:none; }
+  .checkout-redesign .checkout-wizard :is(.wizard-next-button,.wizard-stage .promo-code-controls .btn-primary) { transition:none; }
+}
+.checkout-redesign .checkout-wizard :is(.delivery-calc,.courier-delivery-hint,.cdek-recipient-payment-note,.cart-clear-button) { color:var(--glass-secondary); }
+/* Keep the support control clear of the checkout action, in this route only. */
+.app:has(.checkout-wizard) .telegram-widget { bottom:110px; }
+@media (max-width:767px) { .app:has(.checkout-wizard) .telegram-widget { bottom:125px; } }
+/* Override the legacy scoped form skin explicitly; avoid double-blurring glass. */
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form :is(.checkout-form__content,.checkout-form__offers,.checkout-offer-card) {
+  background:transparent;
+  box-shadow:none;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form :is(.checkout-glass-field,.checkout-points-input),
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-offer-card .promo-code-controls .promo-code-input {
+  background:linear-gradient(135deg,var(--glass-highlight),transparent 70%),var(--glass-input);
+  border-color:var(--glass-line);
+  color:var(--glass-ink);
+  box-shadow:inset 0 1px 0 var(--glass-highlight),inset 0 2px 6px rgba(0,10,35,.07);
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-offer-card .checkout-apply-button {
+  color:var(--glass-button-ink);
+  background:linear-gradient(135deg,var(--glass-button-start),var(--glass-button-end));
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px 2px var(--glass-highlight);
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-offer-card .promo-code-label { color:var(--glass-ink); }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-glass-field:focus-within,
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-offer-card .promo-code-controls .promo-code-input:focus {
+  border-color:var(--glass-edge);
+  box-shadow:inset 0 1px 0 var(--glass-highlight),0 0 0 3px var(--glass-selected);
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-glass-field--error { border-color:var(--error,#f28c96); }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .form-group label,
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form :is(.required-note,.consent-item,.checkout-remember,.checkout-offer-card__balance) { color:var(--glass-secondary); }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-glass-field :is(input,textarea)::placeholder,
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-form .checkout-offer-card .promo-code-controls .promo-code-input::placeholder { color:var(--glass-quiet); }
+/* The next action for CDEK is a clear call to action, distinct from radio rows. */
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action {
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) 24px;
+  align-items:center;
+  gap:16px;
+  width:100%;
+  min-height:88px;
+  margin:22px 0 16px;
+  padding:18px 22px;
+  border:1px solid rgba(232,241,255,.72);
+  border-radius:16px;
+  background:radial-gradient(ellipse at 12% 0%,#ffffff59,transparent 65%),linear-gradient(125deg,var(--glass-button-start),var(--glass-button-end));
+  color:var(--glass-button-ink);
+  box-shadow:inset 0 1px 2px #ffffffa6,inset 0 -2px 6px #799bd942,0 7px 22px #7198ef24;
+  text-align:left;
+  cursor:pointer;
+  transition:filter .2s ease,box-shadow .2s ease;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action__icon {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border:1px solid #ffffff80;
+  border-radius:12px;
+  background:#ffffff30;
+}
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action strong { color:inherit; font:600 16px/1.35 var(--font-body); }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action small { display:block; margin-top:5px; color:inherit; opacity:.83; font:400 12px/1.5 var(--font-body); }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action__arrow { color:inherit; font-size:26px; }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action:hover { filter:brightness(1.05); box-shadow:inset 0 1px 3px #ffffffcc,0 8px 26px #7198ef38; }
+.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action:focus-visible { outline:2px solid var(--glass-ink); outline-offset:4px; }
+@media (max-width:767px) {
+  .checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action { grid-template-columns:36px minmax(0,1fr) 18px; gap:12px; padding:16px 14px; }
+  .checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action__icon { width:36px; height:40px; border-radius:10px; }
+  .checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action strong { font-size:14px; }
+  .checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action small { font-size:11px; }
+}
+@media (prefers-reduced-motion:reduce) { .checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action { transition:none; } }
+.cart.checkout-redesign .checkout-wizard .wizard-stage .checkout-pvz-action .checkout-pvz-action__copy :is(strong,small),
+.checkout-redesign .checkout-wizard .wizard-stage button.checkout-pvz-action>span.checkout-pvz-action__arrow:last-child { color:var(--glass-button-ink); }

@@ -1,3 +1,4 @@
+import { getOrderDisplayTotal } from './orderDisplayTotal.js'
 import { getAcquiringEstimate } from './paymentAcquiring.js'
 import { getBilledOrderTotal } from './orderEditAmounts.js'
 import { getOrderItemUnitCost } from './productCost.js'
@@ -123,8 +124,9 @@ export function allocateOrderFinancials(order, amounts) {
 
 export function getOrderReportAmounts(order, acquiringSettings) {
   const paid = String(order.paymentStatus || '').toUpperCase() === 'PAID'
-  const orderCents = Math.max(0, toCents(order.total))
-  const siteRevenueCents = paid ? Math.min(orderCents, Math.max(0, toCents(getBilledOrderTotal(order)))) : 0
+  const reportOrder = { ...order, total: getOrderDisplayTotal(order) }
+  const orderCents = Math.max(0, toCents(reportOrder.total))
+  const siteRevenueCents = paid ? Math.min(orderCents, Math.max(0, toCents(getBilledOrderTotal(reportOrder)))) : 0
   const manualNetCents = allocateOrderItems(order).reduce((sum, line) =>
     sum + (line.item.adminUnbilled ? toCents(line.net) : 0), 0)
   const externalRevenueCents = paid
@@ -135,7 +137,7 @@ export function getOrderReportAmounts(order, acquiringSettings) {
   const externalRevenue = fromCents(externalRevenueCents)
   const revenue = fromCents(revenueCents)
   const tax = fromCents(Math.round(revenueCents * PARTNER_REPORT_TAX_RATE))
-  const estimate = getAcquiringEstimate(order, acquiringSettings)
+  const estimate = getAcquiringEstimate({ ...reportOrder, paymentAmount: Math.min(Number(order.paymentAmount ?? siteRevenue), siteRevenue) }, acquiringSettings)
   const acquiring = siteRevenueCents ? estimate.amount : 0
   const acquiringSource = siteRevenueCents ? estimate.source
     : externalRevenueCents ? 'Вне сайта — эквайринг 0 ₽' : estimate.source

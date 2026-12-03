@@ -52,6 +52,14 @@ test('search finds Cyrillic names regardless of case and keeps pagination totals
       return response.json()
     }
 
+    for (const query of ['олег', String(order.id), 'oleg@']) {
+      const found = await get(`/api/admin/orders?q=${encodeURIComponent(query)}&dateFrom=2000-01-01&dateTo=2000-01-07`)
+      assert.ok(found.orders.some(item => item.id === order.id))
+      assert.ok(found.total >= 1)
+    }
+    const emptySearch = await get('/api/admin/orders?q=%20%20&dateFrom=2000-01-01&dateTo=2000-01-07')
+    assert.equal(emptySearch.total, 0)
+
     for (const query of ['олег', 'ОЛЕГ']) {
       const users = await get(`/api/admin/users?q=${encodeURIComponent(query)}&limit=1&offset=0`)
       assert.equal(users.total, 1)

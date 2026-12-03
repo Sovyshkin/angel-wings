@@ -714,3 +714,9 @@ html[data-season="winter"] .app--molecule-running :is(.winter-scene__particles, 
 @media (prefers-reduced-motion: reduce) {
   html[data-season="winter"] :is(.winter-header-decor, .winter-scene__corner, .winter-scene__particles, .winter-scene__bokeh) { transition: none; }
 }
+
+/* The sphere stays in front for the interlude, then behind the About content.
+   Winter's main layer is at 1; lifting cards alone cannot escape that context. */
+html[data-season="winter"] .app[data-route="/about"].app--molecule-about .molecule-transition {
+  z-index: 0;
+}

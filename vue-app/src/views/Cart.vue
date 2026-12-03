@@ -1,13 +1,6 @@
 <template>
-  <div class="cart">
-    <div class="cart__hero" data-aos="fade-up">
-      <div class="container">
-        <h1 class="page-title">{{ isOrderAdditionMode ? `Дозаказ к заказу #${additionOrder?.id || ''}` : 'Корзина' }}</h1>
-        <p class="page-subtitle">
-          {{ isOrderAdditionMode ? 'Добавьте новые товары к уже оформленному заказу' : 'Оформите заказ на выбранные товары' }}
-        </p>
-      </div>
-    </div>
+  <div class="cart checkout-redesign" :class="{ 'checkout-redesign--pickup': isPickupPage }">
+
 
     <Transition name="modal">
       <div v-if="orderComplete" class="order-success-overlay">
@@ -128,7 +121,174 @@
       </div>
     </Transition>
 
-    <div class="container">
+
+    <section v-if="isPickupPage" class="checkout-pickup-page" :class="'checkout-pickup-page--' + pickupSheetState">
+      <header class="checkout-pickup-heading"><button type="button" class="checkout-back-link" @click="backToCheckout">← Назад к оформлению</button><h1>Выбор пункта выдачи СДЭК</h1><p>Найдите удобный пункт на карте или в списке. Доставка оплачивается напрямую СДЭК.</p></header>
+      <div class="checkout-pickup-workspace">
+        <div id="pickup-points-map-panel" class="checkout-pickup-map">
+          <PickupPointsMap
+                      :points="filteredPickupPoints"
+                      :active-code="pickupPreviewPoint?.code || ''"
+                      :favorite-codes="favoritePickups.map(point => point.code)"
+                      :user-location="pickupUserLocation"
+                      :focus-location="pickupMapFocusCounter"
+                      :focus-user-location="pickupUserFocusCounter"
+                      :geo-busy="pickupGeoBusy"
+                      :geo-error="pickupGeoError"
+                      @preview="previewPickupPoint"
+                      @locate="focusMyLocation"
+                      @nearest="findNearestPickup"
+                    />
+        </div>
+        <aside class="checkout-pickup-sidebar" aria-label="Поиск и список пунктов выдачи">
+          <button type="button" class="checkout-sheet-handle" @click="cyclePickupSheet">{{ pickupSheetState === 'full' ? 'Свернуть список' : 'Показать пункты' }} <span aria-hidden="true">↕</span></button>
+          <div class="checkout-pickup-tools">
+            <OrderPickupHistory :authenticated="authStore.isAuthenticated" :points="orderedPickups" :loading="orderedPickupsLoading" :error="orderedPickupsError" :active-code="pickupPreviewPoint?.code || ''" :loading-code="recentPickupLoadingCode" :busy="Boolean(recentPickupLoadingCode) || loadingPickup || loadingDelivery" @select="selectRecentPickup" @retry="loadRecentDeliveryHistory"/>
+            <details v-if="favoritePickups.length" class="favorite-pickup-panel"><summary>Избранные пункты · {{ favoritePickups.length }}</summary>
+                <div class="favorite-pickup-panel__heading">
+                  <div><span class="favorite-pickup-panel__eyebrow">ВАШИ ПУНКТЫ</span><strong>★ Избранные ПВЗ</strong></div>
+                  <small>{{ authStore.isAuthenticated ? 'Доступны в вашем аккаунте' : 'Сохранены в этом браузере' }}</small>
+                </div>
+                <div class="favorite-pickup-panel__list">
+                  <div v-for="point in favoritePickups" :key="point.code" class="favorite-pickup-panel__item">
+                    <div class="favorite-pickup-panel__details">
+                      <strong>{{ point.city }} · {{ point.name }}</strong>
+                      <small>{{ point.address || `ПВЗ ${point.code}` }}</small>
+                    </div>
+                    <button type="button" class="favorite-pickup-panel__select" :disabled="favoritesLoading || Boolean(recentPickupLoadingCode) || loadingPickup" @click="selectRecentPickup(point)">
+                      {{ recentPickupLoadingCode === point.code ? 'Проверяем…' : 'Выбрать' }}
+                    </button>
+                    <button type="button" class="pickup-favorite-toggle is-favorite" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="`Убрать ${point.name} из избранного`" :title="`Убрать ${point.name} из избранного`" @click="toggleFavoritePickup(point)">★</button>
+                  </div>
+                </div>
+              </details>
+              <p v-if="favoriteError" class="field-error" role="status">{{ favoriteError }}</p>
+              <details v-if="recentUnfavoritePickups.length || recentCities.length" class="recent-pickup-panel"><summary>Последние пункты и города</summary>
+                <div class="recent-pickup-panel__heading">
+                  <span class="recent-pickup-panel__eyebrow">БЫСТРЫЙ ВЫБОР</span>
+                  <strong>Ваши последние пункты и города</strong>
+                </div>
+                <div v-if="recentUnfavoritePickups.length" class="recent-pickup-list">
+                  <div v-for="point in recentUnfavoritePickups" :key="point.code" class="recent-pickup-card">
+                    <span class="recent-pickup-card__pin" aria-hidden="true">↗</span>
+                    <span class="recent-pickup-card__details">
+                      <strong>{{ point.city ? `${point.city} · ` : '' }}{{ point.name }}</strong>
+                      <small>{{ point.address || `ПВЗ ${point.code}` }}</small>
+                    </span>
+                    <button type="button" class="recent-pickup-card__choose" :disabled="Boolean(recentPickupLoadingCode) || loadingPickup" @click="selectRecentPickup(point)">
+                      {{ recentPickupLoadingCode === point.code ? 'Проверяем…' : 'Выбрать' }}
+                    </button>
+                    <button type="button" class="pickup-favorite-toggle" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="`Добавить ${point.name} в избранное`" :title="`Добавить ${point.name} в избранное`" @click="toggleFavoritePickup(point)">☆</button>
+                  </div>
+                </div>
+                <div v-if="recentCities.length" class="recent-cities">
+                  <span>Найти другой ПВЗ в городе:</span>
+                  <div class="recent-cities__chips">
+                    <button v-for="city in recentCities" :key="city.code" type="button" :disabled="loadingPickup || Boolean(recentPickupLoadingCode)" @click="selectRecentCity(city)">{{ city.name }}</button>
+                  </div>
+                </div>
+              </details>
+
+              <div class="pickup-search"><label class="sr-only" for="checkout-pickup-search">Город, адрес или название пункта выдачи</label>
+                <div class="pickup-city-input">
+                  <input
+                    id="checkout-pickup-search"
+                    v-model="pickupCombinedSearch"
+                    type="text"
+                    class="input"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    :aria-expanded="citySuggestionsOpen && citySuggestions.length > 0"
+                    aria-controls="pickup-city-options"
+                    :aria-activedescendant="citySuggestionsOpen && citySuggestionIndex >= 0 ? `pickup-city-option-${citySuggestionIndex}` : undefined"
+                    autocomplete="off"
+                    placeholder="Город, улица и дом, например: Казань, Большая Красная 64"
+                    @focus="openCitySuggestions"
+                    @blur="closeCitySuggestionsSoon"
+                    @keydown.down.prevent="moveCitySuggestion(1)"
+                    @keydown.up.prevent="moveCitySuggestion(-1)"
+                    @keydown.esc="citySuggestionsOpen = false"
+                    @keydown.enter.prevent="chooseCitySuggestionOrSearch"
+                  >
+                  <div v-if="citySuggestionsOpen && (citySuggestions.length || citySuggestionsLoading)" id="pickup-city-options" class="pickup-city-suggestions" role="listbox" aria-label="Подходящие города">
+                    <span v-if="citySuggestionsLoading && !citySuggestions.length" class="pickup-city-suggestions__loading">Ищем города…</span>
+                    <button v-for="(city, index) in citySuggestions" :id="`pickup-city-option-${index}`" :key="`${city.code}-${city.country_code}`" type="button" role="option" :aria-selected="citySuggestionIndex === index" :class="{ 'is-active': citySuggestionIndex === index }" @mousedown.prevent @click="selectCitySuggestion(city)">
+                      <strong>{{ city.city }}</strong><small>{{ [city.region, city.country || city.country_name].filter(Boolean).join(' · ') }}</small>
+                    </button>
+                  </div>
+                </div>
+                <button type="button" class="btn btn-secondary" @click="searchCityAndPickup" :disabled="loadingPickup || Boolean(recentPickupLoadingCode)">
+                  {{ loadingPickup ? 'Ищем…' : 'Найти' }}
+                </button>
+              </div>
+              <p class="pickup-search-hint">
+                Введите город и выберите подсказку. Улицу и дом можно указать через запятую.
+              </p>
+              <p v-if="pickupSearchError" class="field-error" role="alert">{{ pickupSearchError }}</p>
+
+              <div v-if="foundCityName" class="found-info">
+                ПВЗ в г. {{ foundCityName }}<span v-if="pickupSearchDisplayLabel">, поиск: {{ pickupSearchDisplayLabel }}</span>
+              </div>
+          </div>
+          <div v-if="pickupPoints.length" class="checkout-pickup-results">
+            <div class="pickup-explorer__toolbar">
+                  <label class="pickup-explorer__field">
+                    <span>Улица или адрес</span>
+                    <input v-model="pickupFilter" type="search" class="input" placeholder="Поиск по улице или ПВЗ">
+                  </label>
+                  <label class="pickup-explorer__field pickup-explorer__hours">
+                    <span>Часы работы</span>
+                    <select v-model="pickupHoursFilter" class="input">
+                      <option value="all">Любые</option>
+                      <option value="everyday">Ежедневно</option>
+                      <option value="late">До 20:00 и позже</option>
+                    </select>
+                  </label>
+                  <button type="button" class="pickup-explorer__geo" :disabled="pickupGeoBusy" @click="findNearestPickup">
+                    {{ pickupGeoBusy ? 'Определяем…' : 'Ближайший ко мне' }}
+                  </button>
+                  <button v-if="favoritePickups.length" type="button" class="pickup-explorer__favorite-filter" :class="{ 'is-active': showOnlyFavoritePickups }" :aria-pressed="showOnlyFavoritePickups" :disabled="!favoritePickups.length" @click="showOnlyFavoritePickups = !showOnlyFavoritePickups">★ Только избранные</button>
+                </div>
+            <p v-if="pickupResultsTruncated" class="pickup-explorer__notice">СДЭК показал не все пункты города. Уточните адрес поиском или попробуйте позже.</p>
+            <div class="pickup-explorer__list-column">
+
+                    <div class="pickup-explorer__count">{{ filteredPickupPoints.length }} ПВЗ · нажмите на пункт или метку</div>
+                    <p v-if="favoriteError" class="field-error" role="alert">{{ favoriteError }}</p>
+                    <div class="pickup-list">
+                      <div v-for="point in filteredPickupPoints" :key="point.code" :data-pickup-code="point.code" class="pickup-explorer__list-entry">
+                        <button
+                          type="button"
+                          class="pickup-point pickup-explorer__item"
+                          :class="{ selected: pickupPreviewPoint?.code === point.code }"
+                          @click="previewPickupPoint(point)"
+                        >
+                          <span class="point-content">
+                            <strong>{{ point.name }}</strong>
+                            <span class="point-address">{{ point.address }}</span>
+                            <span v-if="point.work_time" class="point-time">{{ point.work_time }}</span>
+                            <span v-if="pickupDistanceLabel(point)" class="pickup-explorer__distance">{{ pickupDistanceLabel(point) }} по прямой</span>
+                          </span>
+                        </button>
+                        <button type="button" class="pickup-favorite-toggle pickup-explorer__list-favorite" :class="{ 'is-favorite': isFavoritePickup(point.code) }" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="isFavoritePickup(point.code) ? `Убрать ${point.name} из избранного` : `Добавить ${point.name} в избранное`" :aria-pressed="isFavoritePickup(point.code)" @click="toggleFavoritePickup(point)">{{ isFavoritePickup(point.code) ? '★' : '☆' }}</button>
+
+                      </div>
+                      <div v-if="!filteredPickupPoints.length" class="no-points-found">По этим фильтрам ПВЗ не найдено.</div>
+                    </div>
+                  </div>
+          </div>
+          <div v-else class="checkout-pickup-sidebar-empty" role="status">
+            <span v-if="loadingPickup" class="spinner"></span>
+            <h2>{{ loadingPickup ? 'Загружаем пункты выдачи' : (pickupSearchError ? 'Пункты не найдены' : 'Выберите город') }}</h2>
+            <p>{{ pickupSearchError || 'Введите город в поиске выше, затем выберите удобный пункт в списке или на карте.' }}</p>
+          </div>
+        </aside>
+      </div>
+      <footer class="checkout-pickup-confirm" :class="{ 'has-selection': pickupPreviewPoint }">
+        <span class="checkout-pickup-confirm__icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg></span>
+        <div class="checkout-pickup-confirm__details"><strong>{{ pickupPreviewPoint?.name || 'Выберите пункт выдачи' }}</strong><span>{{ pickupPreviewPoint?.address || 'Нажмите на метку на карте или пункт в списке' }}</span><small v-if="pickupSearchError" role="alert">{{ pickupSearchError }}</small></div><button type="button" class="btn btn-primary" :disabled="!pickupPreviewPoint || loadingDelivery || loadingPickup || Boolean(recentPickupLoadingCode) || !foundCityCode" @click="confirmPickupAndReturn">{{ loadingDelivery ? 'Рассчитываем доставку…' : 'Выбрать этот ПВЗ' }}</button></footer>
+    </section>
+    <div v-show="!isPickupPage" class="container checkout-container">
+      <p v-if="isCheckoutPreview" class="checkout-preview-notice" role="status">Предпросмотр на localhost · 3 примера товаров. Цены для демонстрации интерфейса. Оформление заказа отключено; ваша обычная корзина сохранена.</p>
       <div v-if="pendingUnpaidOrder && !isOrderAdditionMode" class="pending-payment-card" data-aos="fade-up">
         <div class="pending-payment-card__icon">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -174,8 +334,14 @@
         </router-link>
       </div>
       
-      <div v-else class="cart__layout">
-        <div class="cart__items" data-aos="fade-right" data-aos-delay="100">
+      <CheckoutWizard v-else-if="!isOrderAdditionMode && !isOrderAdditionRequested"
+        :step="checkoutStep" :completed="wizardCompleted" :allowed="wizardAllowed" :progress="wizardProgress"
+        :count="cartStore.count" :total="visibleTotal" :busy="wizardValidating || ordering || paymentRedirecting"
+        :switching="wizardSwitching" :errors="validationErrors" :preview="isCheckoutPreview"
+        :can-continue="checkoutStep !== 1 || wizardCartValid" @navigate="navigateCheckoutStep"
+        @continue="continueCheckoutStep" @submit="submitWizardOrder" @transition-end="wizardTransitionEnded">
+        <template #step-1>
+          <div class="cart__items" >
           <div v-if="priceUpdateNotice" class="price-update-notice" role="status">{{ priceUpdateNotice }}</div>
           <div v-if="isOrderAdditionMode" class="addition-mode-card">
             <div class="addition-mode-card__head">
@@ -226,10 +392,7 @@
             </div>
           </div>
 
-          <div class="cart-section-title">
-            <h3>{{ isOrderAdditionMode ? 'Новые товары для дозаказа' : 'Товары в корзине' }}</h3>
-            <p v-if="isOrderAdditionMode">В доплату попадут только позиции из этого блока.</p>
-          </div>
+
 
           <div v-if="cartStore.items.length === 0" class="addition-empty">
             <p>Новые товары ещё не добавлены. Перейдите в каталог и добавьте нужные позиции.</p>
@@ -237,14 +400,10 @@
           </div>
 
           <template v-else>
-          <div class="cart-header">
-            <span class="col-product">Товар</span>
-            <span class="col-price">Цена</span>
-            <span class="col-quantity">Количество</span>
-            <span class="col-total">Сумма</span>
-            <span class="col-remove"></span>
-          </div>
           
+
+          <div class="wizard-cart-table-head" aria-hidden="true"><span>Товар</span><span>Цена</span><span>Количество</span><span>Сумма</span><span></span></div>
+<TransitionGroup name="checkout-item" tag="div" class="checkout-items-list" :css="false" @enter="enterCartRow" @leave="leaveCartRow">
           <div class="cart-item" v-for="item in cartStore.items" :key="item.cartKey || `${item.id}::${item.selectedDosage || ''}`">
             <div class="col-product">
               <router-link :to="`/product/${item.id}`" class="item-image item-product-link" :aria-label="`Открыть товар ${item.title}`">
@@ -265,9 +424,9 @@
                   </svg>
                 </div>
               </router-link>
-              <div class="item-info">
+              <div class="item-info"><span class="checkout-unit-price">{{ item.price.toLocaleString('ru-RU') }} ₽ / шт.</span>
                 <router-link :to="`/product/${item.id}`" class="item-product-name-link"><h4>{{ item.title }}</h4></router-link>
-                <span v-if="item.selectedDosage" class="item-category">Дозировка: {{ item.selectedDosage }}</span>
+                <span v-if="item.selectedDosage" class="item-category">Дозировка: {{ item.selectedDosage }}</span><span v-if="item.stock != null && item.quantity > item.stock" class="field-error">Доступно {{ item.stock }} шт. Уменьшите количество.</span>
                 <button
                   v-if="requiresDosageSelection(item)"
                   type="button"
@@ -283,13 +442,13 @@
             <div class="col-price">{{ item.price.toLocaleString() }} ₽</div>
             <div class="col-quantity">
               <div class="quantity-selector">
-                <button @click="decreaseQty(item)" :disabled="item.quantity <= 1">
+                <button type="button" :aria-label="`Уменьшить количество ${item.title}`" @click="decreaseQty(item)" :disabled="item.quantity <= 1">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="5" y1="12" x2="19" y2="12"/>
                   </svg>
                 </button>
                 <span>{{ item.quantity }}</span>
-                <button @click="increaseQty(item)">
+                <button type="button" :aria-label="`Увеличить количество ${item.title}`" @click="increaseQty(item)" :disabled="item.stock != null && item.quantity >= item.stock">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="12" y1="5" x2="12" y2="19"/>
                     <line x1="5" y1="12" x2="19" y2="12"/>
@@ -298,7 +457,7 @@
               </div>
             </div>
             <div class="col-total">{{ (item.price * item.quantity).toLocaleString() }} ₽</div>
-            <button class="col-remove item-remove" @click="cartStore.removeItem(item.id, item.selectedDosage)">
+            <button class="col-remove item-remove" :aria-label="`Удалить ${item.title}`" @click="cartStore.removeItem(item.id, item.selectedDosage)">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <polyline points="3 6 5 6 21 6"/>
                 <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
@@ -306,6 +465,8 @@
             </button>
           </div>
           
+          </TransitionGroup>
+          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.</span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
           <div class="cart-actions">
             <button class="btn-clear" @click="clearCartItems">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -317,133 +478,257 @@
           </div>
           </template>
         </div>
-
-        <ProductRecommendations
-          v-if="cartStore.items.length"
-          class="cart__recommendations"
-          title="Может заинтересовать"
-          description="Подборка к товарам в вашей корзине"
-          :products="visibleRecommendations"
-        />
-        
-        <div class="cart__summary" data-aos="fade-up" data-aos-delay="200">
-          <div class="summary-header">
-            <h3>{{ isOrderAdditionMode ? 'Расчёт дозаказа' : 'Ваш заказ' }}</h3>
-            <span class="item-count">{{ isOrderAdditionMode ? 'Новых товаров' : 'Товаров' }}: {{ cartStore.count }}</span>
-          </div>
-
-          <section v-if="cartStore.items.length" class="order-composition" aria-label="Состав заказа">
-            <div class="order-composition__heading">
-              <span>{{ isOrderAdditionMode ? 'Новые позиции' : 'Состав заказа' }}</span>
-              <span>{{ cartStore.count }} шт.</span>
-            </div>
-            <ul class="order-composition__list">
-              <li
-                v-for="item in cartStore.items"
-                :key="item.cartKey || `${item.id}::${item.selectedDosage || ''}`"
-                class="order-composition__item"
-              >
-                <div class="order-composition__image">
-                  <img
-                    v-if="item.image"
-                    :src="item.image"
-                    :alt="item.title"
-                    width="64"
-                    height="64"
-                    loading="lazy"
-                    decoding="async"
-                    @error="handleImageError"
-                  >
-                  <span v-else aria-hidden="true">AW</span>
-                </div>
-                <div class="order-composition__details">
-                  <strong>{{ item.title }}</strong>
-                  <span v-if="item.selectedDosage">Дозировка: {{ item.selectedDosage }}</span>
-                  <span>{{ item.quantity }} шт. × {{ item.price.toLocaleString('ru-RU') }} ₽</span>
-                </div>
-                <strong class="order-composition__price">{{ (item.price * item.quantity).toLocaleString('ru-RU') }} ₽</strong>
-              </li>
-            </ul>
-          </section>
-
+          <CheckoutRecommendations v-if="cartStore.items.length" title="Рекомендуем к заказу" :products="visibleRecommendations" />
+        </template>
+        <template #step-2>
           <div class="cart__summary-grid" :class="{ 'cart__summary-grid--addition': isOrderAdditionMode }">
-            <div class="cart__summary-financial">
-          
-          <div class="summary-items">
-            <div v-if="isOrderAdditionMode" class="summary-row summary-row-muted">
-              <span>Уже в заказе</span>
-              <span>{{ additionOldTotal.toLocaleString('ru-RU') }} ₽</span>
+
+
+          <!-- Delivery Type Selection -->
+          <div v-if="!isOrderAdditionMode" ref="pickupSectionRef" class="pickup-section" :class="{ 'pickup-section--error': showValidationErrors && isDeliveryMissing }" tabindex="-1">
+            <h4>Способ получения <span class="required-mark">*</span></h4>
+
+            <div class="delivery-type-options">
+              <label
+                v-if="ENABLE_PVZ"
+                class="delivery-type-option"
+                :class="{ selected: deliveryType === 'pvz' }"
+              >
+                <input
+                  type="radio"
+                  value="pvz"
+                  v-model="deliveryType"
+                  @change="onDeliveryTypeChange"
+                >
+                <div class="option-icon">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/>
+                    <circle cx="12" cy="10" r="3"/>
+                  </svg>
+                </div>
+                <div class="option-content">
+                  <strong>Пункт выдачи</strong>
+                  <span>Забрать в ПВЗ СДЭК</span>
+                </div>
+                <div class="option-meta">
+                  <span class="option-price">по тарифу</span>
+                  <span class="option-check"></span>
+                </div>
+              </label>
+
+              <label
+                class="delivery-type-option"
+                :class="{ selected: deliveryType === 'courier', 'delivery-type-option--blocked': isCourierMinOrderBlocked }"
+                @click="handleCourierOptionClick"
+              >
+                <input
+                  type="radio"
+                  value="courier"
+                  v-model="deliveryType"
+                  :disabled="isCourierMinOrderBlocked"
+                  @change="onDeliveryTypeChange"
+                >
+                <div class="option-icon">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="1" y="3" width="15" height="13"/>
+                    <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
+                    <circle cx="5.5" cy="18.5" r="2.5"/>
+                    <circle cx="18.5" cy="18.5" r="2.5"/>
+                  </svg>
+                </div>
+                <div class="option-content">
+                  <strong>Курьер</strong>
+                  <span>Только по Москве, в пределах МКАД</span>
+                  <span class="option-note" :class="{ 'option-note--warning': isCourierMinOrderBlocked }">
+                    {{ courierMinOrderText }}
+                  </span>
+                </div>
+                <div class="option-meta">
+                  <span class="option-price">{{ INTERNAL_COURIER_PRICE.toLocaleString('ru-RU') }} ₽</span>
+                  <span class="option-check"></span>
+                </div>
+              </label>
+
+              <label
+                class="delivery-type-option"
+                :class="{ selected: deliveryType === 'self_pickup' && SELF_PICKUP_AVAILABLE, 'delivery-type-option--disabled': !SELF_PICKUP_AVAILABLE }"
+              >
+                <input
+                  type="radio"
+                  value="self_pickup"
+                  v-model="deliveryType"
+                  :disabled="!SELF_PICKUP_AVAILABLE"
+                  @change="onDeliveryTypeChange"
+                >
+                <div class="option-icon">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 21h18"/>
+                    <path d="M5 21V7l8-4 8 4v14"/>
+                    <path d="M9 21v-8h6v8"/>
+                    <path d="M9 9h.01M15 9h.01"/>
+                  </svg>
+                </div>
+                <div class="option-content">
+                  <strong>
+                    Самовывоз
+                    <span v-if="!SELF_PICKUP_AVAILABLE" class="option-unavailable-badge">Временно недоступен</span>
+                  </strong>
+                  <span>Москва, ул. Маршала Рыбалко, 2, корп. 3</span>
+                </div>
+                <div class="option-meta">
+                  <span v-if="SELF_PICKUP_AVAILABLE" class="option-price option-price--free">Бесплатно</span>
+                  <span v-else class="option-unavailable-dot" aria-hidden="true"></span>
+                  <span class="option-check"></span>
+                </div>
+              </label>
             </div>
-            <div class="summary-row">
-              <span>{{ isOrderAdditionMode ? 'Новые товары' : 'Товары' }}</span>
-              <span>{{ cartStore.total.toLocaleString() }} ₽</span>
+
+            <section v-if="SELF_PICKUP_AVAILABLE && deliveryType === 'self_pickup'" class="wizard-self-pickup">
+  <div><span class="wizard-self-pickup__label">Пункт самовывоза</span><h3>Коворкинг-М1</h3><address>{{ SELF_PICKUP_ADDRESS }}</address><a :href="SELF_PICKUP_YANDEX_URL" target="_blank" rel="noopener noreferrer">Открыть в Яндекс Картах ↗</a></div>
+  <iframe :src="SELF_PICKUP_MAP_URL" title="Коворкинг-М1 на Яндекс Картах" loading="lazy" allowfullscreen></iframe>
+</section>
+
+            <div v-if="loadingDelivery" class="loading-pickup">
+              <span class="spinner"></span>
+              Расчёт стоимости...
             </div>
-            <div v-if="!isOrderAdditionMode" class="summary-row">
-              <span>{{ deliverySummaryLabel }}</span>
-              <div class="delivery-info">
-                <span v-if="deliveryPrice > 0" class="delivery-price">{{ deliveryPrice.toLocaleString() }} ₽</span>
-                <span v-else-if="isDeliverySelected" class="delivery-calc">Бесплатно</span>
-                <span v-else class="delivery-calc">Не выбрана</span>
-                <span v-if="deliveryInfo.period_min && deliveryInfo.period_max" class="delivery-period">
-                  {{ deliveryInfo.period_min }}-{{ deliveryInfo.period_max }} дн.
-                </span>
+
+            <button v-if="ENABLE_PVZ && deliveryType === 'pvz' && !selectedPickupPoint" type="button" class="checkout-pvz-action" @click="openPickupPage"><span class="checkout-pvz-action__icon" aria-hidden="true"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18-6 3V6l6-3 6 3 6-3v10M9 3v15m6-12v5"/><path d="M22 16c0 3-4 6-4 6s-4-3-4-6a4 4 0 0 1 8 0Z"/><circle cx="18" cy="16" r="1"/></svg></span><span class="checkout-pvz-action__copy"><strong>Выбрать ПВЗ СДЭК</strong><small>Открыть карту и список пунктов выдачи</small></span><span class="checkout-pvz-action__arrow" aria-hidden="true">↗</span></button>
+
+
+            <!-- Selected PVZ -->
+            <div v-if="ENABLE_PVZ && !loadingDelivery && selectedPickupPoint && deliveryType === 'pvz'" class="selected-pickup">
+              <div class="pickup-point selected">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+                <div class="point-content">
+                  <strong>{{ selectedPickupPoint.name }}</strong>
+                  <span class="point-address">{{ selectedPickupPoint.address }}</span>
+                  <span v-if="selectedPickupPoint.work_time" class="point-time">{{ selectedPickupPoint.work_time }}</span>
+                </div>
               </div>
-            </div>
-            <div v-if="deliveryType === 'pvz' && deliveryPrice > 0 && !isOrderAdditionMode" class="summary-row summary-row-cdek-recipient">
-              <span>Оплата доставки</span>
-              <span>при получении в СДЭК</span>
-            </div>
-            <div v-if="isOrderAdditionMode" class="summary-row">
-              <span>Доплата за доставку</span>
-              <div class="delivery-info">
-                <span class="delivery-price">{{ additionDeliveryAdjustment.toLocaleString('ru-RU') }} ₽</span>
-                <span v-if="additionPreviewLoading" class="delivery-period">пересчитываем...</span>
+              <div class="selected-pickup__actions">
+                <button type="button" class="pickup-favorite-toggle" :class="{ 'is-favorite': isFavoritePickup(selectedPickupPoint.code) }" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="isFavoritePickup(selectedPickupPoint.code) ? 'Убрать выбранный ПВЗ из избранного' : 'Добавить выбранный ПВЗ в избранное'" :aria-pressed="isFavoritePickup(selectedPickupPoint.code)" @click="toggleFavoritePickup(selectedPickupPoint)">{{ isFavoritePickup(selectedPickupPoint.code) ? '★ В избранном' : '☆ В избранное' }}</button>
+                <button class="btn-change-pickup" @click="deliveryType === 'pvz' ? openPickupPage() : changeDelivery()">Изменить</button>
               </div>
+              <p v-if="favoriteError" class="field-error" role="status">{{ favoriteError }}</p>
             </div>
-            <div v-if="userPointsToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--points">
-              <span>Списано баллов</span>
-              <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
+
+            <p class="checkout-courier-condition" :class="{ 'checkout-courier-condition--blocked': isCourierMinOrderBlocked }">Курьер — только по Москве, в пределах МКАД. {{ courierMinOrderText }}</p>
+            <!-- Courier Address -->
+            <div v-if="!loadingDelivery && deliveryType === 'courier' && !courierAddress" class="courier-section">
+              <div class="found-info">
+                Курьерская доставка работает только в пределах Москвы.
+              </div>
+
+              <div class="courier-home-type" role="group" aria-label="Тип жилья">
+                <button
+                  type="button"
+                  class="courier-home-type__option"
+                  :class="{ active: courierHousingType === 'apartment' }"
+                  :aria-pressed="courierHousingType === 'apartment'"
+                  @click="setCourierHousingType('apartment')"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <rect x="4" y="2" width="16" height="20" rx="2"/>
+                    <path d="M8 6h2M14 6h2M8 10h2M14 10h2M8 14h2M14 14h2M10 22v-4h4v4"/>
+                  </svg>
+                  <span><strong>Квартира</strong><small>Многоквартирный дом</small></span>
+                </button>
+                <button
+                  type="button"
+                  class="courier-home-type__option"
+                  :class="{ active: courierHousingType === 'private_house' }"
+                  :aria-pressed="courierHousingType === 'private_house'"
+                  @click="setCourierHousingType('private_house')"
+                >
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M3 11l9-8 9 8"/>
+                    <path d="M5 10v11h14V10M9 21v-7h6v7"/>
+                  </svg>
+                  <span><strong>Частный дом</strong><small>Без квартиры и подъезда</small></span>
+                </button>
+              </div>
+
+              <div class="form-group courier-address-field">
+                <label>Адрес доставки <span class="required-mark">*</span></label>
+                <textarea
+                  ref="courierAddressInputRef"
+                  v-model="addressInput"
+                  class="input"
+                  :class="{ 'input--error': (showValidationErrors && (isCourierAddressMissing || serverFieldError === 'shippingAddress')) || Boolean(courierAddressError) }"
+                  rows="3"
+                  placeholder="Например: Москва, Тверская улица, дом 7, корпус 1"
+                ></textarea>
+                <p v-if="courierAddressError" class="field-error">{{ courierAddressError }}</p>
+                <p v-else-if="courierAddressHint" class="field-hint">{{ courierAddressHint }}</p>
+                <p v-else class="field-hint">Укажите улицу, дом и при необходимости корпус или строение.</p>
+              </div>
+
+              <div v-if="courierHousingType === 'apartment'" class="courier-details">
+                <div class="form-group courier-detail courier-detail--apartment">
+                  <label>Квартира <span class="required-mark">*</span></label>
+                  <input
+                    ref="courierApartmentInputRef"
+                    v-model.trim="courierApartment"
+                    type="text"
+                    inputmode="text"
+                    autocomplete="address-line2"
+                    maxlength="12"
+                    class="input"
+                    :class="{ 'input--error': Boolean(courierDetailsError) }"
+                    placeholder="15"
+                  >
+                </div>
+                <div class="form-group courier-detail">
+                  <label>Подъезд</label>
+                  <input v-model.trim="courierEntrance" type="text" inputmode="numeric" maxlength="8" class="input" placeholder="2">
+                </div>
+                <div class="form-group courier-detail">
+                  <label>Этаж</label>
+                  <input v-model.trim="courierFloor" type="text" inputmode="numeric" maxlength="8" class="input" placeholder="5">
+                </div>
+                <div class="form-group courier-detail">
+                  <label>Домофон</label>
+                  <input v-model.trim="courierIntercom" type="text" maxlength="20" class="input" placeholder="15К">
+                </div>
+                <p v-if="courierDetailsError" class="field-error courier-details__error">{{ courierDetailsError }}</p>
+              </div>
+
+              <button
+                type="button"
+                class="btn btn-primary"
+                style="width: 100%; margin-top: 1rem;"
+                @click="selectCourierDelivery"
+                :disabled="!addressInput || validatingCourierAddress"
+              >
+                {{ validatingCourierAddress ? 'Проверяем адрес...' : 'Подтвердить адрес' }}
+              </button>
             </div>
-            <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
-              <span>Скидка по промокоду на товары</span>
-              <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
+
+            <!-- Selected Courier -->
+            <div v-if="!loadingDelivery && courierAddress && deliveryType === 'courier'" class="selected-pickup">
+              <div class="pickup-point selected">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
+                  <polyline points="22 4 12 14.01 9 11.01"/>
+                </svg>
+                <div class="point-content">
+                  <strong>Доставка курьером</strong>
+                  <span class="point-address">{{ INTERNAL_COURIER_CITY }}</span>
+                  <span class="point-time">{{ courierAddress }}</span>
+                </div>
+              </div>
+              <button class="btn-change-pickup" @click="changeDelivery">Изменить</button>
             </div>
-            <div v-if="partnerBonusToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--partner">
-              <span>Оплата из прибыли партнёра</span>
-              <span>-{{ partnerBonusToUse.toLocaleString() }} ₽</span>
-            </div>
+
+            <!-- Selected Self Pickup -->
 
           </div>
-
-          <!-- Delivery Details Card -->
-          <div v-if="isOrderAdditionMode" class="delivery-details-card addition-delivery-card">
-            <div class="delivery-detail-header">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="1" y="3" width="15" height="13"/>
-                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
-                <circle cx="5.5" cy="18.5" r="2.5"/>
-                <circle cx="18.5" cy="18.5" r="2.5"/>
-              </svg>
-              <span>Доставка текущего заказа</span>
-            </div>
-            <div class="delivery-detail-row">
-              <span>Способ:</span>
-              <span>{{ additionOrder?.deliveryTariffName || 'Доставка из заказа' }}</span>
-            </div>
-            <div class="delivery-detail-row">
-              <span>Адрес:</span>
-              <span>{{ additionOrder?.shippingAddress || additionOrder?.deliveryPickupName || additionOrder?.deliveryCity || '—' }}</span>
-            </div>
-            <div class="delivery-detail-row">
-              <span>Текущая доставка:</span>
-              <span>{{ additionCurrentDeliveryPrice.toLocaleString('ru-RU') }} ₽</span>
-            </div>
-            <div v-if="additionQuote?.warning" class="addition-warning">
-              {{ additionQuote.warning }}
-            </div>
           </div>
-
-          <div v-else-if="isDeliverySelected" class="delivery-details-card">
+          <div v-if="isDeliverySelected" class="delivery-details-card">
             <div class="delivery-detail-header">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <rect x="1" y="3" width="15" height="13"/>
@@ -500,26 +785,416 @@
               <span>{{ deliveryTariffLabel }}</span>
             </div>
           </div>
-          
+          <div v-if="deliveryType === 'courier'" class="payment-method-card">
+              <div class="payment-method-header">
+                <span class="payment-method-eyebrow">Оплата</span>
+                <h4>Способ оплаты <span class="required-mark">*</span></h4>
+              </div>
+
+              <div class="payment-method-options">
+                <label
+                  class="payment-method-option"
+                  :class="{ selected: paymentMethod === 'online' }"
+                >
+                  <input type="radio" value="online" v-model="paymentMethod">
+                  <span class="payment-method-icon">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <rect x="2" y="5" width="20" height="14" rx="2"/>
+                      <path d="M2 10h20"/>
+                    </svg>
+                  </span>
+                  <span class="payment-method-content">
+                    <strong>Онлайн-оплата</strong>
+                    <small>Картой или СБП через платёжную страницу</small>
+                  </span>
+                  <span class="payment-method-check"></span>
+                </label>
+
+                <label
+                  class="payment-method-option"
+                  :class="{ selected: paymentMethod === 'cash_on_delivery' }"
+                >
+                  <input type="radio" value="cash_on_delivery" v-model="paymentMethod">
+                  <span class="payment-method-icon">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                      <path d="M7 7h10a2 2 0 012 2v6a2 2 0 01-2 2H7a2 2 0 01-2-2V9a2 2 0 012-2z"/>
+                      <circle cx="12" cy="12" r="2"/>
+                      <path d="M5 10a3 3 0 003-3M16 17a3 3 0 003-3"/>
+                    </svg>
+                  </span>
+                  <span class="payment-method-content">
+                    <strong>Наличными курьеру</strong>
+                    <small>Оплата при получении заказа в Москве</small>
+                  </span>
+                  <span class="payment-method-check"></span>
+                </label>
+              </div>
+            </div>
+        </template>
+        <template #step-3><div class="checkout-form"><div class="checkout-form__content"><div class="checkout-form__heading">
+                <h4>{{ authStore.isAuthenticated ? 'Данные из профиля' : 'Контактные данные' }}</h4>
+                <p class="required-note">Поля, отмеченные <span class="required-mark">*</span> обязательны для заполнения</p>
+              </div>
+              <div class="checkout-form__contacts">
+                <div class="form-group">
+                  <label for="checkout-name">Имя <span class="required-mark">*</span></label>
+                  <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isNameMissing || serverFieldError === 'customerName') }">
+                    <img src="/checkout-assets/icon-user.svg" alt="" aria-hidden="true">
+                    <input id="checkout-name" ref="nameInputRef" v-model="customer.name" @input="markCustomerTouched('name')" type="text" placeholder="Иван Иванов" autocomplete="name" required>
+                  </div><p v-if="showValidationErrors && isNameMissing" class="field-error">Укажите имя</p>
+                </div>
+                <div class="form-group">
+                  <label for="checkout-phone">Телефон <span class="required-mark">*</span></label>
+                  <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isPhoneMissing || isPhoneInvalid || serverFieldError === 'customerPhone') }">
+                    <img src="/checkout-assets/icon-phone.svg" alt="" aria-hidden="true">
+                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" placeholder="+7 966 179-00-13" autocomplete="tel" required>
+                  </div>
+                  <p v-if="showValidationErrors && isPhoneMissing" class="field-error">Укажите телефон</p><p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 999 999-99-99</p>
+                </div>
+                <div class="form-group">
+                  <label for="checkout-email">Email для чека <span class="required-mark">*</span></label>
+                  <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isEmailMissing || isEmailInvalid || serverFieldError === 'customerEmail') }">
+                    <img src="/checkout-assets/icon-email.svg" alt="" aria-hidden="true">
+                    <input id="checkout-email" ref="emailInputRef" v-model="customer.email" @input="markCustomerTouched('email')" type="email" placeholder="example@mail.ru" autocomplete="email" required>
+                  </div>
+                  <p v-if="showValidationErrors && isEmailMissing" class="field-error">Укажите email</p><p v-if="showValidationErrors && isEmailInvalid" class="field-error">Укажите корректный email для чека</p>
+                </div>
+              </div>
+              <div class="form-group checkout-form__comment">
+                <label for="checkout-comment">Комментарий к заказу</label>
+                <div class="checkout-glass-field checkout-glass-field--textarea">
+                  <img src="/checkout-assets/icon-comment.svg" alt="" aria-hidden="true">
+                  <textarea id="checkout-comment" v-model="customer.comment" @input="markCustomerTouched('comment')" rows="2" placeholder="Дополнительные пожелания..."></textarea>
+                </div>
+              </div>
+
+              <label class="consent-item checkout-remember"><input type="checkbox" v-model="consents.rememberContacts"><img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true"><span>Запомнить контакты в браузере для повторной покупки</span></label></div></div></template>
+        <template #step-4><div class="checkout-form"><div class="checkout-form__content"><div class="checkout-form__offers">
+                <div class="promo-code-card checkout-offer-card">
+                  <div class="checkout-offer-card__head">
+                    <label class="promo-code-label" for="promo-code-input"><img src="/checkout-assets/icon-promo.svg" alt="" aria-hidden="true">Промокод</label>
+                  </div>
+                  <div class="promo-code-controls">
+                    <input id="promo-code-input" v-model="promoInput" type="text" class="input promo-code-input" placeholder="Введите промокод" autocomplete="off" @input="normalizePromoCodeInput" @keydown.enter.prevent="applyPromoCode">
+                    <button type="button" class="checkout-apply-button" :disabled="validatingPromo" @click="applyPromoCode">{{ validatingPromo ? 'Проверяем…' : 'Применить' }}</button>
+                  </div>
+                  <button v-if="promoCodeNormalized" type="button" class="promo-code-clear" @click="clearPromoCode">Отменить промокод</button>
+                  <p v-if="promoFeedbackMessage" :class="['promo-code-status', `promo-code-status--${promoFeedbackType}`]">{{ promoFeedbackType === 'success' ? `Промокод применён после баллов. Скидка: ${promoDiscountPreview.toLocaleString('ru-RU')} ₽` : promoFeedbackMessage }}</p>
+                </div>
+                <div class="promo-code-card user-points-card checkout-offer-card">
+                  <div class="checkout-offer-card__head">
+                    <label class="promo-code-label" for="user-points-input"><img src="/checkout-assets/icon-bonus.svg" alt="" aria-hidden="true">Списание бонусов</label>
+                    <span class="checkout-offer-card__balance">Доступно: <strong>{{ userPointsBalance.toLocaleString('ru-RU') }}</strong> баллов</span>
+                  </div>
+                  <div class="promo-code-controls">
+                    <div class="checkout-points-input"><input id="user-points-input" v-model="userPointsAmount" type="number" min="0" step="1" inputmode="numeric" placeholder="0" :disabled="!authStore.isAuthenticated || !userPointsBalance" @input="normalizeUserPointsInput" @keydown.enter.prevent="applyUserPoints"><span>баллов</span></div>
+                    <button type="button" class="checkout-apply-button" :disabled="validatingUserPoints || !authStore.isAuthenticated || !userPointsBalance" @click="applyUserPoints">{{ validatingUserPoints ? 'Проверяем…' : 'Применить' }}</button>
+                  </div>
+                  <button v-if="userPointsToUse > 0" type="button" class="promo-code-clear" @click="clearUserPoints">Отменить списание</button>
+                  <p v-if="userPointsError" class="promo-code-status promo-code-status--error" role="alert">{{ userPointsError }}</p>
+                  <p v-else-if="userPointsToUse > 0" class="promo-code-status promo-code-status--success">Скидка баллами: {{ userPointsToUse.toLocaleString('ru-RU') }} ₽</p>
+                </div>
+              </div>
+<div v-if="authStore.isAuthenticated && hasPartnerBalanceAccess" class="promo-code-card partner-balance-card">
+              <label class="promo-code-label" for="partner-bonus-input">Списать из партнёрской прибыли</label>
+              <div class="promo-code-controls">
+                <input
+                  id="partner-bonus-input"
+                  v-model="partnerBonusAmount"
+                  type="number"
+                  min="0"
+                  step="1"
+                  class="input promo-code-input"
+                  placeholder="0"
+                  @input="normalizePartnerBonusInput"
+                >
+                <button
+                  v-if="partnerBonusToUse > 0"
+                  type="button"
+                  class="promo-code-clear"
+                  @click="partnerBonusAmount = ''"
+                >
+                  Сбросить
+                </button>
+              </div>
+              <p class="promo-code-hint">
+                Доступно: <strong>{{ partnerBalanceAvailable.toLocaleString('ru-RU') }} ₽</strong>.
+                Можно списать до 100% суммы заказа.
+              </p>
+              <p v-if="partnerBalanceError" class="promo-code-status promo-code-status--error">{{ partnerBalanceError }}</p>
+            </div>
+<div ref="consentsSectionRef" class="consents" :class="{ 'consents--error': showValidationErrors && hasConsentErrors }" tabindex="-1">
+              <label class="consent-item" :class="{ 'consent-item--error': showValidationErrors && !consents.acceptOffer }">
+                <input type="checkbox" v-model="consents.acceptOffer">
+                <img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true">
+                <span>
+                  <span class="required-mark">*</span>
+                  Я согласен с условиями
+                  <a href="/public-offer-2026.pdf" target="_blank" rel="noopener">Оферты</a>
+                </span>
+              </label>
+              <label class="consent-item">
+                <input type="checkbox" v-model="consents.acceptMarketing">
+                <img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true">
+                <span>Я согласен на получение информационных и рекламных сообщений <span class="optional-mark">(необязательно)</span></span>
+              </label>
+              <label class="consent-item" :class="{ 'consent-item--error': showValidationErrors && !consents.acceptPrivacy }">
+                <input type="checkbox" v-model="consents.acceptPrivacy">
+                <img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true">
+                <span>
+                  <span class="required-mark">*</span>
+                  Я согласен на обработку моих персональных данных для целей и на условиях, изложенных в
+                  <a href="/policy.pdf" target="_blank" rel="noopener">Политике конфиденциальности</a>
+                </span>
+              </label>
+              <label class="consent-item consent-item--full" :class="{ 'consent-item--error': showValidationErrors && !consents.acceptResearchTerms }">
+                <input type="checkbox" v-model="consents.acceptResearchTerms">
+                <img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true">
+                <span>
+                  <span class="required-mark">*</span>
+                  Мне уже есть полных 18 лет. Я квалифицированный специалист. Я согласен с тем, что материал,
+                  представленный на этом сайте, для профессионального использования. Я согласен с тем, что Образцы,
+                  приобретенные на этом сайте, для исследовательских целей, и не будут использоваться для человека
+                  или животного и/или для приема внутрь. Образцы не будут использоваться в качестве лекарств,
+                  биологически активных добавок, косметических средства или бытовой химии.
+                </span>
+              </label>
+            </div></div></div></template>
+        <template #summary>
+          <div class="cart__summary-financial">
+
+          <div class="summary-items">
+            <div v-if="isOrderAdditionMode" class="summary-row summary-row-muted">
+              <span>Уже в заказе</span>
+              <span>{{ additionOldTotal.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div class="summary-row">
+              <span>{{ isOrderAdditionMode ? 'Новые товары' : 'Товары' }}</span>
+              <span>{{ cartStore.total.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="!isOrderAdditionMode" class="summary-row">
+              <span>{{ deliverySummaryLabel }}</span>
+              <div class="delivery-info">
+                <span v-if="deliveryPrice > 0" class="delivery-price">{{ deliveryPrice.toLocaleString() }} ₽</span>
+                <span v-else-if="isDeliverySelected" class="delivery-calc">Бесплатно</span>
+                <span v-else class="delivery-calc">Не выбрана</span>
+                <span v-if="deliveryInfo.period_min && deliveryInfo.period_max" class="delivery-period">
+                  {{ deliveryInfo.period_min }}-{{ deliveryInfo.period_max }} дн.
+                </span>
+              </div>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryPrice > 0 && !isOrderAdditionMode" class="summary-row summary-row-cdek-recipient">
+              <span>Оплата доставки</span>
+              <span>при получении в СДЭК</span>
+            </div>
+            <div v-if="isOrderAdditionMode" class="summary-row">
+              <span>Доплата за доставку</span>
+              <div class="delivery-info">
+                <span class="delivery-price">{{ additionDeliveryAdjustment.toLocaleString('ru-RU') }} ₽</span>
+                <span v-if="additionPreviewLoading" class="delivery-period">пересчитываем...</span>
+              </div>
+            </div>
+            <div v-if="userPointsToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--points">
+              <span>Списано баллов</span>
+              <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
+              <span>Скидка по промокоду на товары</span>
+              <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="partnerBonusToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--partner">
+              <span>Оплата из прибыли партнёра</span>
+              <span>-{{ partnerBonusToUse.toLocaleString() }} ₽</span>
+            </div>
+
+          </div>
+
+          <!-- Delivery Details Card -->
+
+
+
+
           <div class="summary-total">
             <span>{{ isOrderAdditionMode ? additionTotalLabel : 'К оплате на сайте' }}</span>
-            <span class="total-value">{{ visibleTotal.toLocaleString('ru-RU') }} ₽</span>
+            <Transition name="checkout-price" mode="out-in"><span :key="visibleTotal" class="total-value">{{ visibleTotal.toLocaleString('ru-RU') }} ₽</span></Transition>
           </div>
             </div>
+          <dl v-if="checkoutStep > 1 && isDeliverySelected" class="wizard-recipient">
+            <div><dt>Получение</dt><dd>{{ deliverySummaryLabel }}</dd></div>
+            <div><dt>Адрес</dt><dd>{{ wizardDeliveryAddress }}</dd></div>
+            <div v-if="checkoutStep > 2 && customer.name"><dt>Получатель</dt><dd>{{ customer.name }}<span>{{ customer.phone }}</span></dd></div>
+            <div v-if="promoCodeNormalized"><dt>Промокод</dt><dd>{{ promoCodeNormalized }}</dd></div>
+          </dl>
+        </template>
+      </CheckoutWizard>
+      <div v-else class="cart__layout">
+        <div ref="cartColumnRef" class="checkout-cart-column checkout-cart-column--sticky">
+        <div class="cart__items" >
+          <div v-if="priceUpdateNotice" class="price-update-notice" role="status">{{ priceUpdateNotice }}</div>
+          <div v-if="isOrderAdditionMode" class="addition-mode-card">
+            <div class="addition-mode-card__head">
+              <span class="addition-mode-card__badge">Дозаказ</span>
+              <div>
+                <h3>Текущий заказ #{{ additionOrder?.id }}</h3>
+                <p>Эти товары уже оформлены и не входят в сумму доплаты.</p>
+              </div>
+            </div>
+
+            <div v-if="loadingAdditionOrder" class="addition-loading">
+              <span class="spinner"></span>
+              Загружаем текущий заказ...
+            </div>
+
+            <div v-else class="existing-order-items">
+              <article
+                v-for="item in additionExistingItems"
+                :key="`existing-${item.id}`"
+                class="existing-order-item"
+              >
+                <router-link :to="`/product/${item.productId}`" class="item-image item-product-link" :aria-label="`Открыть товар ${item.product?.title || `#${item.productId}`}`">
+                  <img
+                    :src="item.product?.image || '/angel-wings-logo-light.svg'"
+                    :alt="item.product?.title || `Товар #${item.productId}`"
+                    width="96"
+                    height="96"
+                    loading="lazy"
+                    decoding="async"
+                    @error="handleImageError"
+                  >
+                </router-link>
+                <div class="existing-order-item__body">
+                  <router-link :to="`/product/${item.productId}`" class="item-product-name-link"><h4>{{ item.product?.title || `Товар #${item.productId}` }}</h4></router-link>
+                  <span v-if="item.dosage" class="item-category">Дозировка: {{ item.dosage }}</span>
+                  <span class="existing-order-item__note">Уже в заказе, не оплачивается повторно</span>
+                </div>
+                <div class="existing-order-item__meta">
+                  <span>{{ item.quantity }} шт</span>
+                  <strong>{{ ((item.price || 0) * (item.quantity || 0)).toLocaleString('ru-RU') }} ₽</strong>
+                </div>
+              </article>
+            </div>
+
+            <div class="addition-mode-actions">
+              <router-link to="/catalog" class="btn btn-secondary">Добавить товары из каталога</router-link>
+              <button class="btn-cancel-addition" @click="cancelOrderAddition">Отменить дозаказ</button>
+            </div>
+          </div>
+
+          <div class="cart-section-title"><h1>{{ isOrderAdditionMode ? 'Дозаказ' : 'Корзина' }}</h1><span>{{ cartStore.count }} шт.</span></div>
+
+          <div v-if="cartStore.items.length === 0" class="addition-empty">
+            <p>Новые товары ещё не добавлены. Перейдите в каталог и добавьте нужные позиции.</p>
+            <router-link to="/catalog" class="btn btn-primary">Перейти в каталог</router-link>
+          </div>
+
+          <template v-else>
+
+
+          <TransitionGroup name="checkout-item" tag="div" class="checkout-items-list" :css="false" @enter="enterCartRow" @leave="leaveCartRow">
+          <div class="cart-item" v-for="item in cartStore.items" :key="item.cartKey || `${item.id}::${item.selectedDosage || ''}`">
+            <div class="col-product">
+              <router-link :to="`/product/${item.id}`" class="item-image item-product-link" :aria-label="`Открыть товар ${item.title}`">
+                <img
+                  v-if="item.image"
+                  :src="item.image"
+                  :alt="item.title"
+                  width="120"
+                  height="120"
+                  loading="lazy"
+                  decoding="async"
+                  @error="handleImageError"
+                >
+                <div v-else class="item-placeholder">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
+                    <circle cx="12" cy="7" r="4"/>
+                  </svg>
+                </div>
+              </router-link>
+              <div class="item-info"><span class="checkout-unit-price">{{ item.price.toLocaleString('ru-RU') }} ₽ / шт.</span>
+                <router-link :to="`/product/${item.id}`" class="item-product-name-link"><h4>{{ item.title }}</h4></router-link>
+                <span v-if="item.selectedDosage" class="item-category">Дозировка: {{ item.selectedDosage }}</span>
+                <button
+                  v-if="requiresDosageSelection(item)"
+                  type="button"
+                  class="item-dosage-warning"
+                  @click="chooseDosageForItem(item)"
+                >
+                  Удалить позицию и выбрать дозировку
+                </button>
+                <button v-else-if="item.priceStatus === 'unavailable'" type="button" class="item-dosage-warning" @click="cartStore.removeItem(item.id, item.selectedDosage)">Удалить недоступный товар</button>
+                <span class="item-category">{{ getCategoryName(item.categories?.[0]?.slug) }}</span>
+              </div>
+            </div>
+            <div class="col-price">{{ item.price.toLocaleString() }} ₽</div>
+            <div class="col-quantity">
+              <div class="quantity-selector">
+                <button type="button" :aria-label="`Уменьшить количество ${item.title}`" @click="decreaseQty(item)" :disabled="item.quantity <= 1">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+                <span>{{ item.quantity }}</span>
+                <button type="button" :aria-label="`Увеличить количество ${item.title}`" @click="increaseQty(item)" :disabled="item.stock != null && item.quantity >= item.stock">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <line x1="12" y1="5" x2="12" y2="19"/>
+                    <line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div class="col-total">{{ (item.price * item.quantity).toLocaleString() }} ₽</div>
+            <button class="col-remove item-remove" :aria-label="`Удалить ${item.title}`" @click="cartStore.removeItem(item.id, item.selectedDosage)">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
+              </svg>
+            </button>
+          </div>
           
+          </TransitionGroup>
+          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.</span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
+          <div class="cart-actions">
+            <button class="btn-clear" @click="clearCartItems">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <polyline points="3 6 5 6 21 6"/>
+                <path d="M19 6v14a2 2 0 01-2 2H7a2 2 0 01-2-2V6m3 0V4a2 2 0 012-2h4a2 2 0 012 2v2"/>
+              </svg>
+              {{ isOrderAdditionMode ? 'Очистить новые товары' : 'Очистить корзину' }}
+            </button>
+          </div>
+          </template>
+        </div>
+
+        <CheckoutRecommendations
+          v-if="cartStore.items.length"
+          class="cart__recommendations"
+          title="Рекомендуем к заказу"
+                    :products="visibleRecommendations"
+        />
+
+        </div>
+        <div class="cart__summary" >
+          <div class="summary-header"><h2>{{ isOrderAdditionMode ? 'Оформление дозаказа' : 'Оформление заказа' }}</h2><p>Выберите способ получения и заполните данные.</p></div>
+
+
+
+          <div class="cart__summary-grid" :class="{ 'cart__summary-grid--addition': isOrderAdditionMode }">
+
+
           <!-- Delivery Type Selection -->
           <div v-if="!isOrderAdditionMode" ref="pickupSectionRef" class="pickup-section" :class="{ 'pickup-section--error': showValidationErrors && isDeliveryMissing }" tabindex="-1">
             <h4>Способ получения <span class="required-mark">*</span></h4>
-            
+
             <div class="delivery-type-options">
               <label
                 v-if="ENABLE_PVZ"
                 class="delivery-type-option"
                 :class="{ selected: deliveryType === 'pvz' }"
               >
-                <input 
-                  type="radio" 
-                  value="pvz" 
+                <input
+                  type="radio"
+                  value="pvz"
                   v-model="deliveryType"
                   @change="onDeliveryTypeChange"
                 >
@@ -538,15 +1213,15 @@
                   <span class="option-check"></span>
                 </div>
               </label>
-              
-              <label 
+
+              <label
                 class="delivery-type-option"
                 :class="{ selected: deliveryType === 'courier', 'delivery-type-option--blocked': isCourierMinOrderBlocked }"
                 @click="handleCourierOptionClick"
               >
-                <input 
-                  type="radio" 
-                  value="courier" 
+                <input
+                  type="radio"
+                  value="courier"
                   v-model="deliveryType"
                   :disabled="isCourierMinOrderBlocked"
                   @change="onDeliveryTypeChange"
@@ -567,7 +1242,7 @@
                   </span>
                 </div>
                 <div class="option-meta">
-                  <span class="option-price">690 ₽</span>
+                  <span class="option-price">{{ INTERNAL_COURIER_PRICE.toLocaleString('ru-RU') }} ₽</span>
                   <span class="option-check"></span>
                 </div>
               </label>
@@ -647,185 +1322,8 @@
               Расчёт стоимости...
             </div>
 
-            <!-- PVZ Selection -->
-            <div v-if="ENABLE_PVZ && !loadingDelivery && deliveryType === 'pvz' && !selectedPickupPoint" class="pvz-section">
-              <div v-if="favoritePickups.length" class="favorite-pickup-panel">
-                <div class="favorite-pickup-panel__heading">
-                  <div><span class="favorite-pickup-panel__eyebrow">ВАШИ ПУНКТЫ</span><strong>★ Избранные ПВЗ</strong></div>
-                  <small>{{ authStore.isAuthenticated ? 'Доступны в вашем аккаунте' : 'Сохранены в этом браузере' }}</small>
-                </div>
-                <div class="favorite-pickup-panel__list">
-                  <div v-for="point in favoritePickups" :key="point.code" class="favorite-pickup-panel__item">
-                    <div class="favorite-pickup-panel__details">
-                      <strong>{{ point.city }} · {{ point.name }}</strong>
-                      <small>{{ point.address || `ПВЗ ${point.code}` }}</small>
-                    </div>
-                    <button type="button" class="favorite-pickup-panel__select" :disabled="favoritesLoading || Boolean(recentPickupLoadingCode) || loadingPickup" @click="selectRecentPickup(point)">
-                      {{ recentPickupLoadingCode === point.code ? 'Проверяем…' : 'Выбрать' }}
-                    </button>
-                    <button type="button" class="pickup-favorite-toggle is-favorite" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="`Убрать ${point.name} из избранного`" :title="`Убрать ${point.name} из избранного`" @click="toggleFavoritePickup(point)">★</button>
-                  </div>
-                </div>
-              </div>
-              <p v-if="favoriteError" class="field-error" role="status">{{ favoriteError }}</p>
-              <div v-if="recentUnfavoritePickups.length || recentCities.length" class="recent-pickup-panel">
-                <div class="recent-pickup-panel__heading">
-                  <span class="recent-pickup-panel__eyebrow">БЫСТРЫЙ ВЫБОР</span>
-                  <strong>Ваши последние пункты и города</strong>
-                </div>
-                <div v-if="recentUnfavoritePickups.length" class="recent-pickup-list">
-                  <div v-for="point in recentUnfavoritePickups" :key="point.code" class="recent-pickup-card">
-                    <span class="recent-pickup-card__pin" aria-hidden="true">↗</span>
-                    <span class="recent-pickup-card__details">
-                      <strong>{{ point.city ? `${point.city} · ` : '' }}{{ point.name }}</strong>
-                      <small>{{ point.address || `ПВЗ ${point.code}` }}</small>
-                      <span v-if="point.fromOrder" class="recent-pickup-card__source">Из ваших заказов</span>
-                    </span>
-                    <button type="button" class="recent-pickup-card__choose" :disabled="Boolean(recentPickupLoadingCode) || loadingPickup" @click="selectRecentPickup(point)">
-                      {{ recentPickupLoadingCode === point.code ? 'Проверяем…' : 'Выбрать' }}
-                    </button>
-                    <button type="button" class="pickup-favorite-toggle" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="`Добавить ${point.name} в избранное`" :title="`Добавить ${point.name} в избранное`" @click="toggleFavoritePickup(point)">☆</button>
-                  </div>
-                </div>
-                <div v-if="recentCities.length" class="recent-cities">
-                  <span>Найти другой ПВЗ в городе:</span>
-                  <div class="recent-cities__chips">
-                    <button v-for="city in recentCities" :key="city.code" type="button" :disabled="loadingPickup || Boolean(recentPickupLoadingCode)" @click="selectRecentCity(city)">{{ city.name }}</button>
-                  </div>
-                </div>
-              </div>
+            <button v-if="ENABLE_PVZ && deliveryType === 'pvz' && !selectedPickupPoint" type="button" class="checkout-pvz-action" @click="openPickupPage"><span><strong>Выбрать пункт выдачи СДЭК</strong><small>Карта, адреса и график работы пунктов</small></span><span aria-hidden="true">↗</span></button>
 
-              <div class="pickup-search">
-                <div class="pickup-city-input">
-                  <input
-                    v-model="pickupCombinedSearch"
-                    type="text"
-                    class="input"
-                    role="combobox"
-                    aria-autocomplete="list"
-                    :aria-expanded="citySuggestionsOpen && citySuggestions.length > 0"
-                    aria-controls="pickup-city-options"
-                    :aria-activedescendant="citySuggestionsOpen && citySuggestionIndex >= 0 ? `pickup-city-option-${citySuggestionIndex}` : undefined"
-                    autocomplete="off"
-                    placeholder="Город, улица и дом, например: Казань, Большая Красная 64"
-                    @focus="openCitySuggestions"
-                    @blur="closeCitySuggestionsSoon"
-                    @keydown.down.prevent="moveCitySuggestion(1)"
-                    @keydown.up.prevent="moveCitySuggestion(-1)"
-                    @keydown.esc="citySuggestionsOpen = false"
-                    @keydown.enter.prevent="chooseCitySuggestionOrSearch"
-                  >
-                  <div v-if="citySuggestionsOpen && (citySuggestions.length || citySuggestionsLoading)" id="pickup-city-options" class="pickup-city-suggestions" role="listbox" aria-label="Подходящие города">
-                    <span v-if="citySuggestionsLoading && !citySuggestions.length" class="pickup-city-suggestions__loading">Ищем города…</span>
-                    <button v-for="(city, index) in citySuggestions" :id="`pickup-city-option-${index}`" :key="`${city.code}-${city.country_code}`" type="button" role="option" :aria-selected="citySuggestionIndex === index" :class="{ 'is-active': citySuggestionIndex === index }" @mousedown.prevent @click="selectCitySuggestion(city)">
-                      <strong>{{ city.city }}</strong><small>{{ [city.region, city.country || city.country_name].filter(Boolean).join(' · ') }}</small>
-                    </button>
-                  </div>
-                </div>
-                <button type="button" class="btn btn-secondary" @click="searchCityAndPickup" :disabled="loadingPickup || Boolean(recentPickupLoadingCode)">
-                  {{ loadingPickup ? 'Ищем…' : 'Найти' }}
-                </button>
-              </div>
-              <p class="pickup-search-hint">
-                Начните вводить город и выберите его из подсказок. Подойдут также «СПБ», «Питер» и названия городов других стран. Улицу и дом можно добавить через запятую.
-              </p>
-              <p v-if="pickupSearchError" class="field-error" role="alert">{{ pickupSearchError }}</p>
-              
-              <div v-if="foundCityName" class="found-info">
-                ПВЗ в г. {{ foundCityName }}<span v-if="pickupSearchDisplayLabel">, поиск: {{ pickupSearchDisplayLabel }}</span>
-              </div>
-              <div v-if="pickupPoints.length" class="pickup-explorer">
-                <div class="pickup-explorer__toolbar">
-                  <label class="pickup-explorer__field">
-                    <span>Улица или адрес</span>
-                    <input v-model="pickupFilter" type="search" class="input" placeholder="Поиск по улице или ПВЗ">
-                  </label>
-                  <label class="pickup-explorer__field pickup-explorer__hours">
-                    <span>Часы работы</span>
-                    <select v-model="pickupHoursFilter" class="input">
-                      <option value="all">Любые</option>
-                      <option value="everyday">Ежедневно</option>
-                      <option value="late">До 20:00 и позже</option>
-                    </select>
-                  </label>
-                  <button type="button" class="pickup-explorer__geo" :disabled="pickupGeoBusy" @click="findNearestPickup">
-                    {{ pickupGeoBusy ? 'Определяем…' : 'Ближайший ко мне' }}
-                  </button>
-                  <button type="button" class="pickup-explorer__favorite-filter" :class="{ 'is-active': showOnlyFavoritePickups }" :aria-pressed="showOnlyFavoritePickups" :disabled="!favoritePickups.length" @click="showOnlyFavoritePickups = !showOnlyFavoritePickups">★ Только избранные</button>
-                </div>
-                <p v-if="pickupGeoError && !pickupMapOpen" class="pickup-explorer__notice" role="alert">{{ pickupGeoError }}</p>
-                <p v-if="pickupResultsTruncated" class="pickup-explorer__notice">СДЭК показал не все пункты города. Уточните адрес поиском или попробуйте позже.</p>
-                <div class="pickup-explorer__map-action">
-                  <button
-                    type="button"
-                    class="pickup-explorer__map-toggle"
-                    :aria-expanded="pickupMapOpen"
-                    @click="pickupMapOpen = !pickupMapOpen"
-                  >
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-                      <path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3V6Z"/>
-                      <path d="M9 3v15M15 6v15"/>
-                    </svg>
-                    {{ pickupMapOpen ? 'Скрыть карту' : 'Выбрать ПВЗ на карте' }}
-                    <span aria-hidden="true">{{ pickupMapOpen ? '−' : '↗' }}</span>
-                  </button>
-                  <span v-if="!pickupMapOpen">Или выберите пункт в списке ниже</span>
-                </div>
-                <div class="pickup-explorer__content" :class="{ 'pickup-explorer__content--list-only': !pickupMapOpen }">
-                  <div v-if="pickupMapOpen" id="pickup-points-map-panel" class="pickup-explorer__map-column">
-                    <PickupPointsMap
-                      :points="filteredPickupPoints"
-                      :active-code="pickupPreviewPoint?.code || ''"
-                      :favorite-codes="favoritePickups.map(point => point.code)"
-                      :user-location="pickupUserLocation"
-                      :focus-location="pickupMapFocusCounter"
-                      :focus-user-location="pickupUserFocusCounter"
-                      :geo-busy="pickupGeoBusy"
-                      :geo-error="pickupGeoError"
-                      @preview="previewPickupPoint"
-                      @locate="focusMyLocation"
-                      @nearest="findNearestPickup"
-                    />
-                    <div v-if="pickupPreviewPoint" class="pickup-explorer__preview">
-                      <div>
-                        <strong>{{ pickupPreviewPoint.name }}</strong>
-                        <span>{{ pickupPreviewPoint.address }}</span>
-                        <small v-if="pickupPreviewPoint.work_time">{{ pickupPreviewPoint.work_time }}</small>
-                        <small v-if="pickupDistanceLabel(pickupPreviewPoint)">От вас: {{ pickupDistanceLabel(pickupPreviewPoint) }} по прямой</small>
-                      </div>
-                      <div class="pickup-explorer__preview-actions">
-                        <button type="button" class="pickup-favorite-toggle" :class="{ 'is-favorite': isFavoritePickup(pickupPreviewPoint.code) }" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="isFavoritePickup(pickupPreviewPoint.code) ? 'Убрать ПВЗ из избранного' : 'Добавить ПВЗ в избранное'" :aria-pressed="isFavoritePickup(pickupPreviewPoint.code)" @click="toggleFavoritePickup(pickupPreviewPoint)">{{ isFavoritePickup(pickupPreviewPoint.code) ? '★' : '☆' }}</button>
-                        <button type="button" class="btn btn-primary" @click="selectPickupFromExplorer(pickupPreviewPoint)">Выбрать ПВЗ</button>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="pickup-explorer__list-column">
-                    <div class="pickup-explorer__count">{{ filteredPickupPoints.length }} ПВЗ · нажмите на пункт или метку</div>
-                    <p v-if="favoriteError" class="field-error" role="alert">{{ favoriteError }}</p>
-                    <div class="pickup-list">
-                      <div v-for="point in filteredPickupPoints" :key="point.code" class="pickup-explorer__list-entry">
-                        <button
-                          type="button"
-                          class="pickup-point pickup-explorer__item"
-                          :class="{ selected: pickupPreviewPoint?.code === point.code }"
-                          @click="previewPickupPoint(point)"
-                        >
-                          <span class="point-content">
-                            <strong>{{ point.name }}</strong>
-                            <span class="point-address">{{ point.address }}</span>
-                            <span v-if="point.work_time" class="point-time">{{ point.work_time }}</span>
-                            <span v-if="pickupDistanceLabel(point)" class="pickup-explorer__distance">{{ pickupDistanceLabel(point) }} по прямой</span>
-                          </span>
-                        </button>
-                        <button type="button" class="pickup-favorite-toggle pickup-explorer__list-favorite" :class="{ 'is-favorite': isFavoritePickup(point.code) }" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="isFavoritePickup(point.code) ? `Убрать ${point.name} из избранного` : `Добавить ${point.name} в избранное`" :aria-pressed="isFavoritePickup(point.code)" @click="toggleFavoritePickup(point)">{{ isFavoritePickup(point.code) ? '★' : '☆' }}</button>
-                        <button v-if="pickupPreviewPoint?.code === point.code" type="button" class="pickup-explorer__list-confirm" @click="selectPickupFromExplorer(point)">Выбрать этот ПВЗ</button>
-                      </div>
-                      <div v-if="!filteredPickupPoints.length" class="no-points-found">По этим фильтрам ПВЗ не найдено.</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
 
             <!-- Selected PVZ -->
             <div v-if="ENABLE_PVZ && !loadingDelivery && selectedPickupPoint && deliveryType === 'pvz'" class="selected-pickup">
@@ -842,11 +1340,12 @@
               </div>
               <div class="selected-pickup__actions">
                 <button type="button" class="pickup-favorite-toggle" :class="{ 'is-favorite': isFavoritePickup(selectedPickupPoint.code) }" :disabled="favoritesLoading || Boolean(favoriteChangingCode)" :aria-label="isFavoritePickup(selectedPickupPoint.code) ? 'Убрать выбранный ПВЗ из избранного' : 'Добавить выбранный ПВЗ в избранное'" :aria-pressed="isFavoritePickup(selectedPickupPoint.code)" @click="toggleFavoritePickup(selectedPickupPoint)">{{ isFavoritePickup(selectedPickupPoint.code) ? '★ В избранном' : '☆ В избранное' }}</button>
-                <button class="btn-change-pickup" @click="changeDelivery">Изменить</button>
+                <button class="btn-change-pickup" @click="deliveryType === 'pvz' ? openPickupPage() : changeDelivery()">Изменить</button>
               </div>
               <p v-if="favoriteError" class="field-error" role="status">{{ favoriteError }}</p>
             </div>
 
+            <p class="checkout-courier-condition" :class="{ 'checkout-courier-condition--blocked': isCourierMinOrderBlocked }">Курьер — только по Москве, в пределах МКАД. {{ courierMinOrderText }}</p>
             <!-- Courier Address -->
             <div v-if="!loadingDelivery && deliveryType === 'courier' && !courierAddress" class="courier-section">
               <div class="found-info">
@@ -971,9 +1470,90 @@
           </div>
           </div>
           
-          <div v-if="!isOrderAdditionMode" class="checkout-form">
-            <img class="checkout-form__molecule checkout-form__molecule--top" src="/checkout-assets/molecule-top-right.png" alt="" aria-hidden="true">
-            <img class="checkout-form__molecule checkout-form__molecule--bottom" src="/checkout-assets/molecule-bottom-left.png" alt="" aria-hidden="true">
+          <div v-if="isOrderAdditionMode" class="delivery-details-card addition-delivery-card">
+            <div class="delivery-detail-header">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="1" y="3" width="15" height="13"/>
+                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
+                <circle cx="5.5" cy="18.5" r="2.5"/>
+                <circle cx="18.5" cy="18.5" r="2.5"/>
+              </svg>
+              <span>Доставка текущего заказа</span>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Способ:</span>
+              <span>{{ additionOrder?.deliveryTariffName || 'Доставка из заказа' }}</span>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Адрес:</span>
+              <span>{{ additionOrder?.shippingAddress || additionOrder?.deliveryPickupName || additionOrder?.deliveryCity || '—' }}</span>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Текущая доставка:</span>
+              <span>{{ additionCurrentDeliveryPrice.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="additionQuote?.warning" class="addition-warning">
+              {{ additionQuote.warning }}
+            </div>
+          </div>
+<div v-else-if="isDeliverySelected" class="delivery-details-card">
+            <div class="delivery-detail-header">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <rect x="1" y="3" width="15" height="13"/>
+                <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/>
+                <circle cx="5.5" cy="18.5" r="2.5"/>
+                <circle cx="18.5" cy="18.5" r="2.5"/>
+              </svg>
+              <span>Информация о доставке</span>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Срок доставки:</span>
+              <span>
+                {{ deliveryInfo.period_min && deliveryInfo.period_max
+                  ? `${deliveryInfo.period_min}-${deliveryInfo.period_max} рабочих дней`
+                  : 'Уточняется менеджером'
+                }}
+              </span>
+            </div>
+            <div v-if="deliveryInfo.delivery_date_min" class="delivery-detail-row">
+              <span>Дата прибытия:</span>
+              <span>{{ formatDate(deliveryInfo.delivery_date_min) }} — {{ formatDate(deliveryInfo.delivery_date_max) }}</span>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryInfo.base_delivery_sum > 0" class="delivery-detail-row">
+              <span>Тариф СДЭК:</span>
+              <span>{{ deliveryInfo.base_delivery_sum.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryInfo.insurance_sum > 0" class="delivery-detail-row">
+              <span>Страхование (0,75%):</span>
+              <span>{{ deliveryInfo.insurance_sum.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryPrice > 0" class="cdek-recipient-payment-note">
+              <div class="cdek-recipient-payment-note__icon">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                  <path d="M20 7H4a2 2 0 00-2 2v8a2 2 0 002 2h16a2 2 0 002-2V9a2 2 0 00-2-2z"/>
+                  <path d="M16 7V5a2 2 0 00-2-2h-4a2 2 0 00-2 2v2"/>
+                  <path d="M12 12v3"/>
+                  <path d="M10.5 13.5h3"/>
+                </svg>
+              </div>
+              <div>
+                <strong>Доставка оплачивается отдельно</strong>
+                <p>
+                  Сейчас на сайте вы оплачиваете только товары.
+                  Стоимость доставки {{ deliveryPrice.toLocaleString('ru-RU') }} ₽ нужно будет оплатить напрямую СДЭКу при получении заказа.
+                </p>
+              </div>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Вес посылки:</span>
+              <span>{{ (cartStore.totalWeight / 1000).toFixed(2) }} кг</span>
+            </div>
+            <div class="delivery-detail-row">
+              <span>Тариф:</span>
+              <span>{{ deliveryTariffLabel }}</span>
+            </div>
+          </div>
+<div v-if="!isOrderAdditionMode" class="checkout-form">
             <div class="checkout-form__content">
               <div class="checkout-form__heading">
                 <h4>{{ authStore.isAuthenticated ? 'Данные из профиля' : 'Контактные данные' }}</h4>
@@ -984,14 +1564,14 @@
                   <label for="checkout-name">Имя <span class="required-mark">*</span></label>
                   <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isNameMissing || serverFieldError === 'customerName') }">
                     <img src="/checkout-assets/icon-user.svg" alt="" aria-hidden="true">
-                    <input id="checkout-name" ref="nameInputRef" v-model="customer.name" type="text" placeholder="Иван Иванов" autocomplete="name" required>
+                    <input id="checkout-name" ref="nameInputRef" v-model="customer.name" @input="markCustomerTouched('name')" type="text" placeholder="Иван Иванов" autocomplete="name" required>
                   </div>
                 </div>
                 <div class="form-group">
                   <label for="checkout-phone">Телефон <span class="required-mark">*</span></label>
                   <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isPhoneMissing || isPhoneInvalid || serverFieldError === 'customerPhone') }">
                     <img src="/checkout-assets/icon-phone.svg" alt="" aria-hidden="true">
-                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" type="tel" placeholder="+7 966 179-00-13" autocomplete="tel" required>
+                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" placeholder="+7 966 179-00-13" autocomplete="tel" required>
                   </div>
                   <p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 999 999-99-99</p>
                 </div>
@@ -999,7 +1579,7 @@
                   <label for="checkout-email">Email для чека <span class="required-mark">*</span></label>
                   <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isEmailMissing || isEmailInvalid || serverFieldError === 'customerEmail') }">
                     <img src="/checkout-assets/icon-email.svg" alt="" aria-hidden="true">
-                    <input id="checkout-email" ref="emailInputRef" v-model="customer.email" type="email" placeholder="example@mail.ru" autocomplete="email" required>
+                    <input id="checkout-email" ref="emailInputRef" v-model="customer.email" @input="markCustomerTouched('email')" type="email" placeholder="example@mail.ru" autocomplete="email" required>
                   </div>
                   <p v-if="showValidationErrors && isEmailInvalid" class="field-error">Укажите корректный email для чека</p>
                 </div>
@@ -1008,11 +1588,12 @@
                 <label for="checkout-comment">Комментарий к заказу</label>
                 <div class="checkout-glass-field checkout-glass-field--textarea">
                   <img src="/checkout-assets/icon-comment.svg" alt="" aria-hidden="true">
-                  <textarea id="checkout-comment" v-model="customer.comment" rows="2" placeholder="Дополнительные пожелания..."></textarea>
+                  <textarea id="checkout-comment" v-model="customer.comment" @input="markCustomerTouched('comment')" rows="2" placeholder="Дополнительные пожелания..."></textarea>
                 </div>
               </div>
 
-              <div class="checkout-form__offers">
+              <label class="consent-item checkout-remember"><input type="checkbox" v-model="consents.rememberContacts"><img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true"><span>Запомнить контакты в браузере для повторной покупки</span></label>
+<div class="checkout-form__offers">
                 <div class="promo-code-card checkout-offer-card">
                   <div class="checkout-offer-card__head">
                     <label class="promo-code-label" for="promo-code-input"><img src="/checkout-assets/icon-promo.svg" alt="" aria-hidden="true">Промокод</label>
@@ -1038,7 +1619,7 @@
                   <p v-else-if="userPointsToUse > 0" class="promo-code-status promo-code-status--success">Скидка баллами: {{ userPointsToUse.toLocaleString('ru-RU') }} ₽</p>
                 </div>
               </div>
-              <label class="consent-item checkout-remember"><input type="checkbox" v-model="consents.rememberContacts"><img src="/checkout-assets/icon-check.svg" alt="" aria-hidden="true"><span>Запомнить контакты в браузере для повторной покупки</span></label>
+
             </div>
 
             <div v-if="authStore.isAuthenticated && hasPartnerBalanceAccess" class="promo-code-card partner-balance-card">
@@ -1161,7 +1742,65 @@
               </ul>
             </div>
 
-            <button class="btn btn-primary btn-submit" @click="placeOrder" :disabled="ordering || paymentRedirecting">
+            <div class="cart__summary-financial">
+
+          <div class="summary-items">
+            <div v-if="isOrderAdditionMode" class="summary-row summary-row-muted">
+              <span>Уже в заказе</span>
+              <span>{{ additionOldTotal.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div class="summary-row">
+              <span>{{ isOrderAdditionMode ? 'Новые товары' : 'Товары' }}</span>
+              <span>{{ cartStore.total.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="!isOrderAdditionMode" class="summary-row">
+              <span>{{ deliverySummaryLabel }}</span>
+              <div class="delivery-info">
+                <span v-if="deliveryPrice > 0" class="delivery-price">{{ deliveryPrice.toLocaleString() }} ₽</span>
+                <span v-else-if="isDeliverySelected" class="delivery-calc">Бесплатно</span>
+                <span v-else class="delivery-calc">Не выбрана</span>
+                <span v-if="deliveryInfo.period_min && deliveryInfo.period_max" class="delivery-period">
+                  {{ deliveryInfo.period_min }}-{{ deliveryInfo.period_max }} дн.
+                </span>
+              </div>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryPrice > 0 && !isOrderAdditionMode" class="summary-row summary-row-cdek-recipient">
+              <span>Оплата доставки</span>
+              <span>при получении в СДЭК</span>
+            </div>
+            <div v-if="isOrderAdditionMode" class="summary-row">
+              <span>Доплата за доставку</span>
+              <div class="delivery-info">
+                <span class="delivery-price">{{ additionDeliveryAdjustment.toLocaleString('ru-RU') }} ₽</span>
+                <span v-if="additionPreviewLoading" class="delivery-period">пересчитываем...</span>
+              </div>
+            </div>
+            <div v-if="userPointsToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--points">
+              <span>Списано баллов</span>
+              <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
+              <span>Скидка по промокоду на товары</span>
+              <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="partnerBonusToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--partner">
+              <span>Оплата из прибыли партнёра</span>
+              <span>-{{ partnerBonusToUse.toLocaleString() }} ₽</span>
+            </div>
+
+          </div>
+
+          <!-- Delivery Details Card -->
+
+
+
+
+          <div class="summary-total">
+            <span>{{ isOrderAdditionMode ? additionTotalLabel : 'К оплате на сайте' }}</span>
+            <Transition name="checkout-price" mode="out-in"><span :key="visibleTotal" class="total-value">{{ visibleTotal.toLocaleString('ru-RU') }} ₽</span></Transition>
+          </div>
+            </div>
+<button class="btn btn-primary btn-submit" @click="placeOrder" :disabled="isCheckoutPreview || ordering || paymentRedirecting">
               <svg v-if="!ordering && !paymentRedirecting" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
                 <polyline points="22 4 12 14.01 9 11.01"/>
@@ -1183,7 +1822,65 @@
               </ul>
             </div>
 
-            <button class="btn btn-primary btn-submit" @click="placeOrder" :disabled="ordering || paymentRedirecting || loadingAdditionOrder || !cartStore.items.length">
+            <div class="cart__summary-financial">
+
+          <div class="summary-items">
+            <div v-if="isOrderAdditionMode" class="summary-row summary-row-muted">
+              <span>Уже в заказе</span>
+              <span>{{ additionOldTotal.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div class="summary-row">
+              <span>{{ isOrderAdditionMode ? 'Новые товары' : 'Товары' }}</span>
+              <span>{{ cartStore.total.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="!isOrderAdditionMode" class="summary-row">
+              <span>{{ deliverySummaryLabel }}</span>
+              <div class="delivery-info">
+                <span v-if="deliveryPrice > 0" class="delivery-price">{{ deliveryPrice.toLocaleString() }} ₽</span>
+                <span v-else-if="isDeliverySelected" class="delivery-calc">Бесплатно</span>
+                <span v-else class="delivery-calc">Не выбрана</span>
+                <span v-if="deliveryInfo.period_min && deliveryInfo.period_max" class="delivery-period">
+                  {{ deliveryInfo.period_min }}-{{ deliveryInfo.period_max }} дн.
+                </span>
+              </div>
+            </div>
+            <div v-if="deliveryType === 'pvz' && deliveryPrice > 0 && !isOrderAdditionMode" class="summary-row summary-row-cdek-recipient">
+              <span>Оплата доставки</span>
+              <span>при получении в СДЭК</span>
+            </div>
+            <div v-if="isOrderAdditionMode" class="summary-row">
+              <span>Доплата за доставку</span>
+              <div class="delivery-info">
+                <span class="delivery-price">{{ additionDeliveryAdjustment.toLocaleString('ru-RU') }} ₽</span>
+                <span v-if="additionPreviewLoading" class="delivery-period">пересчитываем...</span>
+              </div>
+            </div>
+            <div v-if="userPointsToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--points">
+              <span>Списано баллов</span>
+              <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
+            </div>
+            <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
+              <span>Скидка по промокоду на товары</span>
+              <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
+            </div>
+            <div v-if="partnerBonusToUse > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount summary-row-discount--partner">
+              <span>Оплата из прибыли партнёра</span>
+              <span>-{{ partnerBonusToUse.toLocaleString() }} ₽</span>
+            </div>
+
+          </div>
+
+          <!-- Delivery Details Card -->
+
+
+
+
+          <div class="summary-total">
+            <span>{{ isOrderAdditionMode ? additionTotalLabel : 'К оплате на сайте' }}</span>
+            <Transition name="checkout-price" mode="out-in"><span :key="visibleTotal" class="total-value">{{ visibleTotal.toLocaleString('ru-RU') }} ₽</span></Transition>
+          </div>
+            </div>
+<button class="btn btn-primary btn-submit" @click="placeOrder" :disabled="isCheckoutPreview || ordering || paymentRedirecting || loadingAdditionOrder || !cartStore.items.length">
               <svg v-if="!ordering && !paymentRedirecting" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M22 11.08V12a10 10 0 11-5.93-9.14"/>
                 <polyline points="22 4 12 14.01 9 11.01"/>
@@ -1199,12 +1896,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { ref, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
+import { onBeforeRouteLeave, useRouter, useRoute } from 'vue-router'
 import { useCartStore } from '../store/cart'
+import { createCheckoutPreviewCart } from '../store/checkoutPreview'
+import { useStickyCartColumn } from '../composables/useStickyCartColumn'
 import { useProductStore } from '../store/products'
 import { useAuthStore } from '../store/auth'
-import ProductRecommendations from '../components/ProductRecommendations.vue'
+import CheckoutRecommendations from '../components/CheckoutRecommendations.vue'
+import CheckoutWizard from '../components/checkout/CheckoutWizard.vue'
+import OrderPickupHistory from '../components/checkout/OrderPickupHistory.vue'
+import { checkoutDraftCache, previewCheckoutDraftCache } from '../utils/checkoutDraft'
+import { checkoutReadiness, canOpenCheckoutStep, prefillCheckoutContacts } from '../utils/checkoutSteps'
 import PickupPointsMap from '../components/PickupPointsMap.vue'
 import { mergeRecent, normalizeRecentCity, normalizeRecentPickup, readRecentDelivery, writeRecentDelivery } from '../utils/recentDelivery'
 import { MAX_FAVORITE_PICKUPS, normalizeFavoritePickup, readFavoritePickups, writeFavoritePickups } from '../utils/favoritePickups'
@@ -1226,7 +1929,14 @@ import {
 
 const router = useRouter()
 const route = useRoute()
-const cartStore = useCartStore()
+const isCheckoutPreview = import.meta.env.DEV && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname) && route.query.preview === '1'
+const isPickupPage = computed(() => route.name === 'CheckoutPickupPoints')
+const pickupSheetState = ref('half')
+const cartColumnRef = ref(null)
+useStickyCartColumn(cartColumnRef)
+let pickupSnapshot = null
+let checkoutReturnScroll = 0
+const cartStore = isCheckoutPreview ? createCheckoutPreviewCart() : useCartStore()
 const productStore = useProductStore()
 const authStore = useAuthStore()
 const recommendedProducts = ref([])
@@ -1237,7 +1947,7 @@ let recommendationRequest = 0
 watch(() => cartProductIds.value.join(','), async () => {
   const request = ++recommendationRequest
   recommendedProducts.value = []
-  if (!cartProductIds.value.length) return
+  if (isCheckoutPreview || !cartProductIds.value.length) return
   try {
     const { data } = await axios.post('/api/products/cart-recommendations', { productIds: cartProductIds.value })
     if (request === recommendationRequest) recommendedProducts.value = data.products || []
@@ -1318,6 +2028,8 @@ function normalizeRussianPhone(value) {
 }
 
 const customer = ref({ name: '', phone: '', email: '', comment: '' })
+const customerEdited = new Set()
+function markCustomerTouched(field) { customerEdited.add(field) }
 const consents = ref({
   rememberContacts: true,
   acceptOffer: true,
@@ -1391,6 +2103,8 @@ const selectedPickupPoint = ref(null)
 const recentCities = ref([])
 const recentPickups = ref([])
 const orderedPickups = ref([])
+const orderedPickupsLoading = ref(false)
+const orderedPickupsError = ref('')
 const favoritePickups = ref([])
 const favoritesLoading = ref(false)
 const favoriteChangingCode = ref('')
@@ -1568,11 +2282,8 @@ const filteredPickupPoints = computed(() => {
 
 const recentUnfavoritePickups = computed(() => {
   const favoriteCodes = new Set(favoritePickups.value.map(point => point.code))
-  const seen = new Set(favoriteCodes)
-  return [
-    ...orderedPickups.value.map(point => ({ ...point, fromOrder: true })),
-    ...recentPickups.value
-  ].filter(point => {
+  const seen = new Set([...favoriteCodes, ...orderedPickups.value.map(point => point.code)])
+  return recentPickups.value.filter(point => {
     if (seen.has(point.code)) return false
     seen.add(point.code)
     return true
@@ -1687,6 +2398,7 @@ function requestCitySuggestions() {
 }
 
 watch(pickupCombinedSearch, value => {
+  if (!isPickupPage.value) return
   if (value === skipSuggestionInput) { skipSuggestionInput = ''; return }
   requestCitySuggestions()
 })
@@ -2053,6 +2765,7 @@ function chooseDosageForItem(item) {
 }
 
 function increaseQty(item) {
+  if (item.stock != null && item.quantity >= Number(item.stock)) return
   cartStore.updateQuantity(item.id, item.quantity + 1, item.selectedDosage)
 }
 
@@ -2066,7 +2779,7 @@ function handleImageError(e) {
   const img = e.target
   if (img.dataset.fallbackApplied === 'true') return
   img.dataset.fallbackApplied = 'true'
-  img.src = '/angel-wings-logo-light.svg'
+  img.src = '/angel-wings-logo.svg'
 }
 
 function getOrderAdditionId() {
@@ -2166,25 +2879,12 @@ function clearCartItems() {
 }
 
 function prefillFromProfile() {
-  if (authStore.isAuthenticated && authStore.user) {
-    customer.value = {
-      name: authStore.user.name || '',
-      phone: authStore.user.phone || '',
-      email: authStore.user.email || '',
-      comment: ''
-    }
-    return
+  let source = authStore.isAuthenticated ? authStore.user : null
+  if (!source) {
+    try { source = JSON.parse(localStorage.getItem('peptidi_guest_contacts') || 'null') }
+    catch { source = null }
   }
-
-  const savedContacts = JSON.parse(localStorage.getItem('peptidi_guest_contacts') || 'null')
-  if (savedContacts) {
-    customer.value = {
-      name: savedContacts.name || '',
-      phone: savedContacts.phone || '',
-      email: savedContacts.email || '',
-      comment: customer.value.comment || ''
-    }
-  }
+  if (source) customer.value = prefillCheckoutContacts(customer.value, source, customerEdited)
 }
 
 function continueShopping() {
@@ -2336,6 +3036,8 @@ async function loadRecentDeliveryHistory() {
   recentCities.value = stored.cities
   recentPickups.value = stored.pickups
   orderedPickups.value = []
+  orderedPickupsLoading.value = false
+  orderedPickupsError.value = ''
 
   const saved = cartStore.delivery || {}
   if (saved.type === 'pvz' && saved.pickupPoint?.code) {
@@ -2344,12 +3046,15 @@ async function loadRecentDeliveryHistory() {
   }
 
   if (!authStore.isAuthenticated || !authStore.user?.id) return
+  orderedPickupsLoading.value = true
   try {
     const { data } = await axios.get('/api/orders/recent-pickups')
     if (request !== recentHistoryRequest || key !== recentDeliveryStorageKey()) return
     orderedPickups.value = (data.pickups || []).map(normalizeRecentPickup).filter(Boolean).slice(0, 8)
   } catch {
-    // Saved choices in this browser are still available if account history cannot load.
+    if (request === recentHistoryRequest && key === recentDeliveryStorageKey()) orderedPickupsError.value = 'Не удалось загрузить ПВЗ из заказов.'
+  } finally {
+    if (request === recentHistoryRequest) orderedPickupsLoading.value = false
   }
 }
 
@@ -2427,6 +3132,15 @@ function handleCourierOptionClick(event) {
   focusAndScrollToField(pickupSectionRef)
 }
 
+const deliveryDrafts = new Map()
+watch(deliveryType, (next, previous) => {
+  deliveryDrafts.set(previous, {
+    ...capturePickupSnapshot(), type: previous,
+    courier: { address: courierAddress.value, input: addressInput.value, housing: courierHousingType.value,
+      apartment: courierApartment.value, entrance: courierEntrance.value, floor: courierFloor.value, intercom: courierIntercom.value }
+  })
+}, { flush: 'sync' })
+
 function onDeliveryTypeChange() {
   if (!ENABLE_PVZ && deliveryType.value === 'pvz') {
     deliveryType.value = 'courier'
@@ -2440,10 +3154,20 @@ function onDeliveryTypeChange() {
   if (!SELF_PICKUP_AVAILABLE && deliveryType.value === 'self_pickup') {
     deliveryType.value = ENABLE_PVZ ? 'pvz' : 'courier'
   }
+  const saved = deliveryDrafts.get(deliveryType.value)
   changeDelivery()
-  if (deliveryType.value === 'self_pickup') {
-    selectSelfPickup()
+  if (saved) {
+    pickupSnapshot = saved
+    restorePickupSnapshot()
+    courierAddress.value = saved.courier.address
+    addressInput.value = saved.courier.input
+    courierHousingType.value = saved.courier.housing
+    courierApartment.value = saved.courier.apartment
+    courierEntrance.value = saved.courier.entrance
+    courierFloor.value = saved.courier.floor
+    courierIntercom.value = saved.courier.intercom
   }
+  if (deliveryType.value === 'self_pickup') selectSelfPickup()
 }
 
 async function searchCityAndPickup() {
@@ -2496,7 +3220,7 @@ async function searchCityAndPickup() {
 }
 
 async function loadPickupPointsForCity(city, filters = {}, request = ++pickupSearchRequest) {
-  pickupMapOpen.value = false
+  pickupMapOpen.value = isPickupPage.value
   pickupFilter.value = filters.street || ''
   pickupHouseFilter.value = filters.house || ''
   pickupPoints.value = []
@@ -2521,6 +3245,7 @@ function previewPickupPoint(point) {
 }
 
 function selectPickupFromExplorer(point) {
+  if (isPickupPage.value) { pickupPreviewPoint.value = point; return }
   selectedPickupPoint.value = point
   return onPickupSelect()
 }
@@ -2616,16 +3341,28 @@ async function selectRecentPickup(choice) {
     foundCityCode.value = city.code
     foundCityCountry.value = city.country
     foundCityCountryCode.value = city.countryCode
+    clearTimeout(citySuggestionTimer)
+    citySuggestionRequest++
+    citySuggestionsOpen.value = false
+    citySuggestionsLoading.value = false
+    citySuggestions.value = []
+    if (pickupCombinedSearch.value !== city.name) skipSuggestionInput = city.name
     pickupCombinedSearch.value = city.name
     pickupFilter.value = ''
     pickupHouseFilter.value = ''
-    selectedPickupPoint.value = {
+    pickupHoursFilter.value = 'all'
+    showOnlyFavoritePickups.value = false
+    const recentPoint = {
+      ...point,
       code: point.code,
       name: point.name || choice.name,
       address: point.location?.address_full || point.location?.address || point.address_full || point.address || choice.address,
       work_time: point.work_time || ''
     }
-    await onPickupSelect()
+    if (isPickupPage.value) {
+      pickupPoints.value = [recentPoint, ...pickupPoints.value.filter(p => p.code !== recentPoint.code)]
+      pickupPreviewPoint.value = recentPoint
+    } else { selectedPickupPoint.value = recentPoint; await onPickupSelect() }
   } catch (error) {
     console.error('Recent pickup selection error:', error)
     if (request === pickupSearchRequest) pickupSearchError.value = 'Этот ПВЗ сейчас недоступен. Найдите другой пункт ниже.'
@@ -2635,6 +3372,7 @@ async function selectRecentPickup(choice) {
 }
 
 async function onPickupSelect() {
+  const wizardQuoteAtRequest = wizardCurrentQuoteKey.value
   if (!selectedPickupPoint.value || !foundCityCode.value) return false
   const selectedCode = selectedPickupPoint.value.code
   const selectedCityCode = foundCityCode.value
@@ -2656,7 +3394,7 @@ async function onPickupSelect() {
       declared_value: Math.max(0, cartStore.total - userPointsToUse.value - promoDiscountPreview.value)
     })
     
-    if (!selectionStillCurrent()) return false
+    if (!selectionStillCurrent() || wizardQuoteAtRequest !== wizardCurrentQuoteKey.value) return false
     // Handle both response formats (total_sum or total_price)
     const price = Number(res.data?.total_sum || res.data?.total_price || res.data?.delivery_sum)
     if (Number.isFinite(price) && price > 0) {
@@ -2685,6 +3423,7 @@ async function onPickupSelect() {
         deliveryInfo: deliveryInfo.value
       })
       pickupSearchError.value = ''
+      wizardDeliveryQuote.value = wizardQuoteAtRequest
       rememberRecentCity({ name: foundCityName.value, code: foundCityCode.value, country: foundCityCountry.value, countryCode: foundCityCountryCode.value })
       rememberRecentPickup({ ...selectedPickupPoint.value, city: foundCityName.value, cityCode: foundCityCode.value, country: foundCityCountry.value, countryCode: foundCityCountryCode.value })
       return true
@@ -3231,6 +3970,7 @@ async function copyCheckoutSupportText() {
 }
 
 async function placeOrder() {
+  if (isCheckoutPreview) return
   showCheckoutSupportNotice.value = false
   serverFieldError.value = null
 
@@ -3244,6 +3984,7 @@ async function placeOrder() {
     if (changes.length || problems.length) {
       priceUpdateNotice.value = [...changes, ...problems].join('. ')
       orderError.value = `Корзина обновлена. ${priceUpdateNotice.value}. Проверьте товары и повторите оформление.`
+      if (!isOrderAdditionMode.value) { wizardCartReviewed.value = false; revealWizardError(1) }
       return
     }
   } catch {
@@ -3592,10 +4333,336 @@ async function placeOrder() {
   }
 }
 
+// Animate only the changed row. The remaining checkout stays mounted and interactive.
+function animateCartRow(element, done, entering) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { done(); return }
+  const style = getComputedStyle(element)
+  const expanded = { height: `${element.getBoundingClientRect().height}px`, paddingTop: style.paddingTop, paddingBottom: style.paddingBottom, opacity: 1, transform: 'translateY(0)' }
+  const collapsed = { height: '0px', paddingTop: '0px', paddingBottom: '0px', opacity: 0, transform: 'translateY(8px)' }
+  const previousOverflow = element.style.overflow
+  element.style.overflow = 'hidden'
+  const animation = element.animate(entering ? [collapsed, expanded] : [expanded, collapsed], { duration: 250, easing: 'cubic-bezier(.2,.7,.2,1)' })
+  animation.finished.catch(() => {}).finally(() => { element.style.overflow = previousOverflow; done() })
+}
+const enterCartRow = (element, done) => animateCartRow(element, done, true)
+const leaveCartRow = (element, done) => animateCartRow(element, done, false)
+let deliveryPanelAnimation
+watch(deliveryType, async () => {
+  const element = pickupSectionRef.value
+  if (!element || isPickupPage.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const from = element.getBoundingClientRect().height
+  deliveryPanelAnimation?.cancel()
+  await nextTick()
+  const to = element.getBoundingClientRect().height
+  if (Math.abs(to - from) < 1) return
+  deliveryPanelAnimation = element.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 280, easing: 'cubic-bezier(.2,.7,.2,1)' })
+})
+onUnmounted(() => deliveryPanelAnimation?.cancel())
+
+function capturePickupSnapshot() {
+  return JSON.parse(JSON.stringify({
+    point: selectedPickupPoint.value, type: deliveryType.value, payment: paymentMethod.value, quote: wizardDeliveryQuote.value,
+    city: foundCityName.value, code: foundCityCode.value,
+    country: foundCityCountry.value, countryCode: foundCityCountryCode.value,
+    price: deliveryPrice.value, info: deliveryInfo.value, delivery: cartStore.delivery,
+    query: pickupCombinedSearch.value, cityQuery: citySearch.value,
+    filter: pickupFilter.value, house: pickupHouseFilter.value, points: pickupPoints.value
+  }))
+}
+function restorePickupSnapshot() {
+  if (!pickupSnapshot) return
+  pickupSearchRequest++
+  citySuggestionRequest++
+  clearTimeout(citySuggestionTimer)
+  citySuggestionsOpen.value = false
+  citySuggestionsLoading.value = false
+  const saved = pickupSnapshot
+  recentPickupLoadingCode.value = ''
+  loadingPickup.value = false
+  selectedPickupPoint.value = saved.point
+  deliveryType.value = saved.type
+  paymentMethod.value = saved.payment
+  wizardDeliveryQuote.value = saved.quote || ''
+  pickupCombinedSearch.value = saved.query
+  citySearch.value = saved.cityQuery
+  pickupFilter.value = saved.filter
+  pickupHouseFilter.value = saved.house
+  pickupPoints.value = saved.points
+  foundCityName.value = saved.city
+  foundCityCode.value = saved.code
+  foundCityCountry.value = saved.country
+  foundCityCountryCode.value = saved.countryCode
+  deliveryPrice.value = saved.price
+  deliveryInfo.value = saved.info
+  cartStore.setDeliveryPrice(saved.price)
+  cartStore.setDelivery(saved.delivery)
+  pickupSnapshot = null
+}
+async function openPickupPage() {
+  pickupSnapshot = capturePickupSnapshot()
+  checkoutReturnScroll = window.scrollY
+  pickupPreviewPoint.value = selectedPickupPoint.value
+  pickupMapOpen.value = true
+  pickupSheetState.value = 'half'
+  if (selectedPickupPoint.value && !pickupPoints.value.some(p => p.code === selectedPickupPoint.value.code)) pickupPoints.value = [selectedPickupPoint.value]
+  await router.push({ path: '/cart/pickup-points', query: route.query })
+}
+function backToCheckout() {
+  restorePickupSnapshot()
+  checkoutStep.value = 2
+  wizardFurthest.value = Math.max(2, wizardFurthest.value)
+  router.push({ path: '/cart', query: { ...route.query, step: '2' } })
+}
+async function confirmPickupAndReturn() {
+  if (!pickupPreviewPoint.value || loadingDelivery.value || loadingPickup.value || recentPickupLoadingCode.value || !foundCityCode.value) return
+  selectedPickupPoint.value = pickupPreviewPoint.value
+  const success = await onPickupSelect()
+  if (!success) return
+  pickupSnapshot = null
+  checkoutStep.value = 2
+  wizardFurthest.value = Math.max(2, wizardFurthest.value)
+  router.push({ path: '/cart', query: { ...route.query, step: '2' } })
+}
+function cyclePickupSheet() {
+  const states = ['compact', 'half', 'full']
+  pickupSheetState.value = states[(states.indexOf(pickupSheetState.value) + 1) % states.length]
+}
+watch(isPickupPage, async (picker, wasPicker) => {
+  if (picker) { pickupMapOpen.value = true; if (!pickupSnapshot) pickupSnapshot = capturePickupSnapshot() }
+  else if (wasPicker) { restorePickupSnapshot(); await nextTick(); requestAnimationFrame(() => window.scrollTo(0, checkoutReturnScroll)) }
+})
+watch(pickupPreviewPoint, async point => {
+  if (!isPickupPage.value || !point) return
+  await nextTick()
+  document.querySelector(`[data-pickup-code="${CSS.escape(String(point.code))}"]`)?.scrollIntoView({ block: 'nearest', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+})
+onBeforeRouteLeave(() => { if (isPickupPage.value) restorePickupSnapshot() })
+
+const checkoutStep = ref(1)
+const wizardFurthest = ref(1)
+const wizardSwitching = ref(false)
+const wizardValidating = ref(false)
+const wizardCartReviewed = ref(isCheckoutPreview)
+const wizardConfirmationVisited = ref(false)
+const wizardDeliveryQuote = ref('')
+let wizardFocusStep = 0
+let wizardHistoryTarget = null
+const wizardCartSignature = computed(() => JSON.stringify(cartStore.items.map(item => [item.id,item.selectedDosage,item.quantity,item.price,item.priceStatus,item.stock])))
+watch(wizardCartSignature, () => { wizardCartReviewed.value = false }, { flush:'sync' })
+const wizardCartErrors = computed(() => {
+  if (!cartStore.items.length) return ['Добавьте товары в корзину']
+  return cartStore.items.flatMap(item => {
+    if (requiresDosageSelection(item)) return [`Выберите актуальную дозировку товара «${item.title}»`]
+    if (item.priceStatus === 'unavailable' || (item.stock != null && item.stock <= 0)) return [`Товар «${item.title}» недоступен`]
+    if (item.stock != null && item.quantity > item.stock) return [`Уменьшите количество товара «${item.title}»: доступно ${item.stock} шт.`]
+    return []
+  })
+})
+const wizardCartValid = computed(() => !wizardCartErrors.value.length)
+const wizardCurrentQuoteKey = computed(() => JSON.stringify([selectedPickupPoint.value?.code,foundCityCode.value,cartStore.total,cartStore.totalWeight,promoDiscountPreview.value,userPointsToUse.value]))
+const wizardDeliveryReady = computed(() => {
+  if (!isDeliverySelected.value || loadingDelivery.value || validatingCourierAddress.value) return false
+  if (deliveryType.value === 'pvz') return deliveryPrice.value > 0 && wizardDeliveryQuote.value === wizardCurrentQuoteKey.value
+  if (deliveryType.value === 'courier') return !isCourierMinOrderBlocked.value && !isCourierApartmentMissing.value && !courierAddressError.value && !courierDetailsError.value
+  return SELF_PICKUP_AVAILABLE
+})
+const wizardContactsReady = computed(() => !isNameMissing.value && !isPhoneMissing.value && !isPhoneInvalid.value && !isEmailMissing.value && !isEmailInvalid.value)
+const wizardReadiness = computed(() => checkoutReadiness([
+  wizardCartReviewed.value && wizardCartValid.value,
+  wizardDeliveryReady.value,
+  wizardContactsReady.value,
+  wizardConfirmationVisited.value && !hasConsentErrors.value && !orderError.value && !validatingPromo.value && !validatingUserPoints.value && promoFeedbackType.value !== 'error' && !userPointsError.value
+]))
+const wizardCompleted = computed(() => wizardReadiness.value.completed)
+const wizardProgress = computed(() => wizardReadiness.value.progress)
+const wizardAllowed = computed(() => [1,2,3,4].map(step => canOpenCheckoutStep(step,wizardFurthest.value,wizardCompleted.value)))
+const wizardDeliveryAddress = computed(() => deliveryType.value === 'pvz' ? selectedPickupPoint.value?.address || 'ПВЗ не выбран' : deliveryType.value === 'courier' ? courierAddress.value : SELF_PICKUP_ADDRESS)
+function wizardContactErrors() {
+  const errors=[]
+  if (isNameMissing.value) errors.push('Укажите имя')
+  if (isPhoneMissing.value) errors.push('Укажите телефон')
+  else if (isPhoneInvalid.value) errors.push('Укажите телефон в формате +7 999 999-99-99')
+  if (isEmailMissing.value) errors.push('Укажите email')
+  else if (isEmailInvalid.value) errors.push('Укажите корректный email для чека')
+  return errors
+}
+function wizardDeliveryErrors() {
+  if (deliveryType.value === 'pvz') return !selectedPickupPoint.value ? ['Выберите пункт выдачи СДЭК'] : !wizardDeliveryReady.value ? [pickupSearchError.value || 'Дождитесь актуального расчёта доставки СДЭК'] : []
+  if (deliveryType.value === 'courier') return [isCourierMinOrderBlocked.value && courierMinOrderError.value,isCourierAddressMissing.value && 'Укажите и подтвердите адрес курьерской доставки',isCourierApartmentMissing.value && 'Укажите номер квартиры',courierAddressError.value,courierDetailsError.value].filter(Boolean)
+  return SELF_PICKUP_AVAILABLE ? [] : ['Самовывоз временно недоступен']
+}
+async function reviewWizardCart() {
+  wizardCartReviewed.value=false
+  try {
+    const {changes,problems}=await cartStore.refreshPrices()
+    if(changes.length || problems.length) {
+      priceUpdateNotice.value=`Корзина обновлена: ${[...changes,...problems].join('. ')}`
+      validationErrors.value=[priceUpdateNotice.value]
+      return false
+    }
+    validationErrors.value=wizardCartErrors.value
+    wizardCartReviewed.value=!validationErrors.value.length
+    return wizardCartReviewed.value
+  } catch {
+    validationErrors.value=['Не удалось проверить актуальные цены. Повторите попытку.']
+    return false
+  }
+}
+function focusWizardError(step) {
+  if(step===2) focusAndScrollToField(deliveryType.value==='courier' ? (isCourierApartmentMissing.value ? courierApartmentInputRef : courierAddressInputRef) : pickupSectionRef)
+  if(step===3) {
+    const fields={customerName:nameInputRef,customerPhone:phoneInputRef,customerEmail:emailInputRef}
+    focusAndScrollToField(fields[serverFieldError.value] || (isNameMissing.value ? nameInputRef : isPhoneMissing.value || isPhoneInvalid.value ? phoneInputRef : emailInputRef))
+  }
+  if(step===4 && hasConsentErrors.value) focusAndScrollToField(consentsSectionRef)
+}
+function wizardTransitionEnded() {
+  wizardSwitching.value=false
+  if(wizardHistoryTarget !== null) {
+    const target=wizardHistoryTarget
+    wizardHistoryTarget=null
+    syncWizardHistory(target)
+  }
+  if(wizardFocusStep) { focusWizardError(wizardFocusStep);wizardFocusStep=0 }
+}
+function changeWizardView(step) {
+  if(step===checkoutStep.value) return
+  wizardSwitching.value=true
+  checkoutStep.value=step
+  wizardFurthest.value=Math.max(wizardFurthest.value,step)
+  if(step===4) wizardConfirmationVisited.value=true
+  nextTick(() => {
+    const root=document.querySelector('.checkout-wizard')
+    const headerBottom = Math.max(0, document.querySelector('.app > .header')?.getBoundingClientRect().bottom || 0)
+    const safeTop = headerBottom + 24
+    const rootTop = root?.getBoundingClientRect().top
+    if (root && (rootTop < safeTop || rootTop > window.innerHeight * .45)) {
+      window.scrollTo({ top: Math.max(0, rootTop + window.scrollY - safeTop), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+    }
+  })
+}
+function navigateCheckoutStep(step) {
+  if(wizardSwitching.value || wizardValidating.value || ordering.value || paymentRedirecting.value || !wizardAllowed.value[step-1]) return
+  validationErrors.value=[]
+  changeWizardView(step)
+  router.push({path:'/cart',query:{...route.query,step:String(step)}})
+}
+async function continueCheckoutStep() {
+  if(wizardValidating.value || wizardSwitching.value) return
+  wizardValidating.value=true
+  const sourceStep=checkoutStep.value
+  validationErrors.value=[]
+  try {
+    if(checkoutStep.value===1 && !await reviewWizardCart()) return
+    if(checkoutStep.value===2) {
+      if(deliveryType.value==='courier' && addressInput.value && !courierAddress.value) await selectCourierDelivery()
+      if(deliveryType.value==='pvz' && selectedPickupPoint.value && !wizardDeliveryReady.value && !loadingDelivery.value) {
+        clearTimeout(deliveryRecalculationTimer)
+        await onPickupSelect()
+      }
+      if(checkoutStep.value!==sourceStep) return
+      validationErrors.value=wizardDeliveryErrors()
+    }
+    if(checkoutStep.value===3) validationErrors.value=wizardContactErrors()
+    if(validationErrors.value.length) { await nextTick();focusWizardError(checkoutStep.value);return }
+    if(checkoutStep.value!==sourceStep) return
+    const next=checkoutStep.value+1
+    changeWizardView(next)
+    await router.push({path:'/cart',query:{...route.query,step:String(next)}})
+  } finally { wizardValidating.value=false }
+}
+function revealWizardError(step) {
+  wizardFocusStep=step
+  if(step===checkoutStep.value) { nextTick(()=>focusWizardError(step));wizardFocusStep=0;return }
+  changeWizardView(step)
+  router.replace({path:'/cart',query:{...route.query,step:String(step)}})
+}
+async function submitWizardOrder() {
+  if(wizardValidating.value || wizardSwitching.value || ordering.value || paymentRedirecting.value || isCheckoutPreview) return
+  wizardValidating.value=true
+  try {
+    if(!wizardCartReviewed.value && !await reviewWizardCart()) {revealWizardError(1);return}
+    if(wizardCartErrors.value.length) {validationErrors.value=wizardCartErrors.value;revealWizardError(1);return}
+    if(deliveryType.value==='pvz' && selectedPickupPoint.value && !wizardDeliveryReady.value && !loadingDelivery.value) {
+      clearTimeout(deliveryRecalculationTimer)
+      await onPickupSelect()
+    }
+    if(!wizardDeliveryReady.value) {validationErrors.value=wizardDeliveryErrors();revealWizardError(2);return}
+    if(!wizardContactsReady.value) {validationErrors.value=wizardContactErrors();revealWizardError(3);return}
+    if(hasConsentErrors.value) {validationErrors.value=getValidationErrors();focusWizardError(4);return}
+    if(validatingPromo.value || validatingUserPoints.value) {validationErrors.value=['Дождитесь проверки промокода и баллов'];return}
+    if(userPointsError.value) {validationErrors.value=[userPointsError.value];return}
+    if(checkoutStep.value!==4) return
+    await placeOrder()
+    if(['customerName','customerEmail','customerPhone'].includes(serverFieldError.value)) revealWizardError(3)
+    else if(serverFieldError.value==='shippingAddress') {
+      if(deliveryType.value==='courier') courierAddress.value=''
+      revealWizardError(2)
+    }
+  } finally {wizardValidating.value=false}
+}
+function syncWizardHistory(requested) {
+  if(requested===checkoutStep.value) return
+  const step=canOpenCheckoutStep(requested,wizardFurthest.value,wizardCompleted.value) ? requested : 1
+  validationErrors.value=[]
+  changeWizardView(step)
+  if(step!==requested) router.replace({path:'/cart',query:{...route.query,step:String(step)}})
+}
+watch(()=>route.query.step, value => {
+  if(isPickupPage.value || isOrderAdditionRequested.value) return
+  const requested=Number(value || 1)
+  if(requested===checkoutStep.value) return
+  if(wizardSwitching.value) {wizardHistoryTarget=requested;return}
+  syncWizardHistory(requested)
+})
+
+// Preserve the draft across component remounts (catalog, auth and other pages).
+// Request flags, errors and payment state deliberately start fresh.
+const draftCache = isCheckoutPreview ? previewCheckoutDraftCache : checkoutDraftCache
+const draftOwner = () => authStore.isAuthenticated ? `user:${authStore.user?.id}` : 'guest'
+const draftInitialOwner = draftOwner()
+const draftFields = {
+  customer, consents, promoCode, promoInput, validatedPromo, promoFeedbackType, promoFeedbackMessage,
+  userPointsAmount, appliedUserPointsAmount, userPointsBalance, partnerBonusAmount,
+  hasPartnerBalanceAccess, partnerBalanceAvailable,
+  deliveryType, paymentMethod, citySearch, pickupCombinedSearch, foundCityName, foundCityCode,
+  foundCityCountry, foundCityCountryCode, pickupPoints, pickupFilter, pickupHouseFilter,
+  pickupHoursFilter, selectedPickupPoint, pickupPreviewPoint, deliveryPrice, deliveryInfo,
+  courierAddress, addressInput, courierHousingType, courierApartment, courierEntrance,
+  courierFloor, courierIntercom, checkoutStep, wizardFurthest, wizardConfirmationVisited,
+  wizardDeliveryQuote
+}
+const restoredDraft = cartStore.items.length && !isOrderAdditionRequested.value ? draftCache.read(draftInitialOwner) : null
+if (restoredDraft) {
+  for (const [key, state] of Object.entries(draftFields)) {
+    if (Object.hasOwn(restoredDraft.fields, key)) state.value = restoredDraft.fields[key]
+  }
+  for (const field of restoredDraft.edited || []) customerEdited.add(field)
+  for (const [type, saved] of restoredDraft.deliveryDrafts || []) deliveryDrafts.set(type, saved)
+  if (isCheckoutPreview && restoredDraft.items) cartStore.items = restoredDraft.items
+  wizardCartReviewed.value = restoredDraft.cartSignature === wizardCartSignature.value && wizardCartValid.value
+}
+onBeforeUnmount(() => {
+  if (isPickupPage.value) restorePickupSnapshot()
+  if (!cartStore.items.length || orderComplete.value || lastOrderId.value || isOrderAdditionRequested.value || draftOwner() !== draftInitialOwner) {
+    draftCache.clear()
+    return
+  }
+  draftCache.save(draftInitialOwner, {
+    fields: Object.fromEntries(Object.entries(draftFields).map(([key, state]) => [key, state.value])),
+    edited: [...customerEdited], deliveryDrafts: [...deliveryDrafts], cartSignature: wizardCartSignature.value,
+    ...(isCheckoutPreview ? { items: cartStore.items } : {})
+  })
+})
+watch(() => cartStore.items.length, count => { if (!count) draftCache.clear() })
+watch(draftOwner, () => draftCache.clear())
+
 onMounted(async () => {
+  if (isCheckoutPreview) { prefillFromProfile(); return }
   await cartStore.syncRecovery()
   try {
     const { changes, problems } = await cartStore.refreshPrices()
+    wizardCartReviewed.value = !changes.length && !problems.length && wizardCartValid.value
     if (changes.length || problems.length) priceUpdateNotice.value = `Корзина обновлена: ${[...changes, ...problems].join('. ')}`
   } catch {
     priceUpdateNotice.value = 'Не удалось проверить актуальные цены товаров. Повторите попытку перед оформлением.'
@@ -3608,7 +4675,7 @@ onMounted(async () => {
   await fetchUserPoints()
   await loadOrderAdditionContext()
 
-  const savedDelivery = cartStore.delivery || {}
+  const savedDelivery = restoredDraft ? {} : cartStore.delivery || {}
   if (savedDelivery.type) {
     if (savedDelivery.type === 'self_pickup' && !SELF_PICKUP_AVAILABLE) {
       deliveryType.value = ENABLE_PVZ ? 'pvz' : 'courier'
@@ -3666,6 +4733,12 @@ onMounted(async () => {
   }
   window.addEventListener('focus', refreshPromoValidation)
   document.addEventListener('visibilitychange', refreshPromoValidation)
+  if (isPickupPage.value) {
+    pickupSnapshot = capturePickupSnapshot()
+    deliveryType.value = 'pvz'
+    pickupMapOpen.value = true
+    if (!cartStore.items.length) router.replace('/cart')
+  }
 })
 
 watch(() => authStore.user, () => {
@@ -3697,7 +4770,11 @@ watch(
   ],
   () => {
     if (!validationErrors.value.length) return
-    validationErrors.value = getValidationErrors()
+    validationErrors.value = isOrderAdditionMode.value || isOrderAdditionRequested.value ? getValidationErrors()
+      : checkoutStep.value === 1 ? wizardCartErrors.value
+      : checkoutStep.value === 2 ? wizardDeliveryErrors()
+      : checkoutStep.value === 3 ? wizardContactErrors()
+      : getValidationErrors().filter(error => error.startsWith('Подтвердите'))
   }
 )
 
@@ -6628,3 +7705,6 @@ onUnmounted(() => {
   text-decoration: underline;
 }
 </style>
+
+<style scoped src="./cartCheckout.css"></style>
+<style scoped src="./cartPickup.css"></style>

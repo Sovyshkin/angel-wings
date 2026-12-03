@@ -93,8 +93,14 @@
           <router-link to="/partnership" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/partnership') }" :aria-current="isHeaderNavActive('/partnership') ? 'page' : 'false'">Партнерам</router-link>
         </nav>
         <div class="header__actions">
-          <button class="theme-toggle" @click="themeStore.toggleSeason()" :title="seasonSwitchLabel" :aria-label="seasonSwitchLabel" :aria-pressed="isWinterTheme">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17L20.66 7M8 4l4 4 4-4M8 20l4-4 4 4M3 11l5-1-1-5M21 13l-5 1 1 5M3 13l5 1-1 5M21 11l-5-1 1-5"/></svg>
+          <button class="theme-toggle" :disabled="themeStore.isSwitching" @click="themeStore.toggleSeason()" :title="seasonSwitchLabel" :aria-label="seasonSwitchLabel" :aria-pressed="isWinterTheme">
+            <svg v-if="isWinterTheme" class="season-switch-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+            </svg>
+            <svg v-else class="season-switch-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
+            </svg>
           </button>
 
           <router-link v-if="authStore.isAuthenticated" to="/profile" class="user-btn" :title="authStore.user?.name">
@@ -216,14 +222,20 @@
           Корзина
           <span class="mobile-cart-count" v-if="cartStore.items.length">{{ cartStore.items.length }}</span>
         </router-link>
-        <button class="nav-link theme-link" :aria-pressed="isWinterTheme" @click="themeStore.toggleSeason(); closeMobileMenu()">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v20M3.34 7l17.32 10M3.34 17L20.66 7M8 4l4 4 4-4M8 20l4-4 4 4M3 11l5-1-1-5M21 13l-5 1 1 5M3 13l5 1-1 5M21 11l-5-1 1-5"/></svg>
+        <button class="nav-link theme-link" :disabled="themeStore.isSwitching" :aria-pressed="isWinterTheme" @click="themeStore.toggleSeason(); closeMobileMenu()">
+          <svg v-if="isWinterTheme" class="season-switch-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="4"/>
+              <path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42"/>
+            </svg>
+            <svg v-else class="season-switch-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
+            </svg>
           {{ isWinterTheme ? 'Обычная светлая версия' : 'Новогодняя тёмная версия' }}
         </button>
       </nav>
     </div>
     <main class="main">
-      <RouteSceneLayout v-if="route.name !== 'Home'" :key="route.path">
+      <RouteSceneLayout v-if="route.name !== 'Home'" :key="route.path.startsWith('/cart') ? 'checkout' : route.path">
         <router-view />
       </RouteSceneLayout>
       <router-view v-else />
@@ -362,7 +374,7 @@
         >
       </button>
     </div>
-    <footer class="footer">
+    <footer v-if="route.name !== 'CheckoutPickupPoints'" class="footer">
       <div class="footer__container">
         <div class="footer__grid">
           <div class="footer__col footer__col--brand">
@@ -535,7 +547,7 @@ const globalDockItems = computed(() => [
   { to: '/profile', label: 'Профиль', icon: 'user' }
 ])
 
-const showGlobalDock = computed(() => route.path !== '/about' && route.path !== '/cart')
+const showGlobalDock = computed(() => route.path !== '/about' && !route.path.startsWith('/cart'))
 
 const isGlobalDockItemActive = (item) => {
   if (item.to === '/') return route.path === '/'
@@ -2898,4 +2910,50 @@ html.is-page-inactive *::after {
 
 [data-theme="light"] .app[data-route="/"] .global-dock__item { color: #34405b; }
 [data-theme="light"] .app[data-route="/"] .global-dock__item.is-active { color: #1769e8; }
+</style>
+
+<style>
+/* Winter corners stay visible; checkout controls sit above the foreground. */
+html[data-season="winter"] .app[data-route^="/cart"] .main { z-index:auto; }
+.app[data-route^="/cart"] .winter-scene { z-index:90; }
+.app[data-route^="/cart"] :is(.wizard-navigation,.checkout-pickup-confirm) { z-index:91; }
+html[data-season="winter"] .app[data-route="/cart"] .wizard-back-button { background-color:#0f203c; }
+@media (min-width:768px) {
+  .app[data-route^="/cart"] .wizard-navigation { position:relative; }
+}
+html[data-season="winter"] .app[data-route^="/cart"] .winter-header-decor > .winter-header-decor__toy {
+  width:24px; top:calc(var(--header-height) + 10px); right:-6px; left:auto;
+}
+html[data-season="winter"] .app[data-route^="/cart"] .winter-header-decor > .winter-header-decor__toy--one { top:calc(var(--header-height) + 100px); }
+html[data-season="winter"] .app[data-route^="/cart"] .winter-header-decor > .winter-header-decor__toy--three { left:-6px; right:auto; }
+html[data-season="winter"] .app[data-route^="/cart"] .winter-scene__corner {
+  width:clamp(240px,25vw,360px);
+  height:180px;
+  overflow:visible;
+}
+@media (max-width:767px) {
+  html[data-season="winter"] .app[data-route^="/cart"] .winter-scene__corner {
+    width:150px;
+    height:165px;
+  }
+  html[data-season="winter"] .app[data-route^="/cart"]:has(.checkout-wizard,.checkout-pickup-page) .winter-scene__corner {
+    bottom:calc(112px + env(safe-area-inset-bottom,0px));
+  }
+  html[data-season="winter"] .app[data-route^="/cart"] .winter-scene__corner > img:not(.winter-scene__corner-branch) { width:130px; }
+  html[data-season="winter"] .app[data-route^="/cart"] .winter-scene__corner > img.winter-scene__corner-branch { width:155px; }
+}
+.app[data-route^="/cart"] .winter-header-decor__branches { height:110px; overflow:hidden; }
+.app[data-route^="/cart"] .winter-header-decor__branches > img { width:160px; }
+.app[data-route^="/cart"] .winter-header-decor__depth { display:none; }
+.app[data-route^="/cart"] .route-scene-layout > :is(.home-sections__decor,.light-background-scene) { opacity:.15; }
+.app[data-route="/cart/pickup-points"] .telegram-widget { display:none; }
+.app[data-route="/cart/pickup-points"] .route-scene-layout { min-height:0; }
+</style>
+
+<style>
+/* `hidden` creates an unscrolled ancestor and prevents checkout's sticky column.
+   `clip` keeps the horizontal crop while page scrolling remains on the viewport. */
+html:has(.app[data-route="/cart"]),
+body:has(.app[data-route="/cart"]),
+#app:has(.app[data-route="/cart"]) { overflow-x:clip; }
 </style>

@@ -7,7 +7,7 @@
       </div>
       <div class="header-actions">
         <button type="button" class="btn btn-primary" @click="openManualOrder">+ Добавить заказ</button>
-        <OrderReportExport :loading="exportLoading" button-text="Выгрузить все" title="Отчёт по всем заказам" description="Включая заказы без партнёра · по дате создания" menu-id="all-orders-report-period" @export="exportAllOrders" />
+        <OrderReportExport :loading="exportLoading" button-text="Выгрузить отчёт" title="Отчёт по выбранным заказам" description="С учётом поиска и фильтров · выберите период" menu-id="all-orders-report-period" @export="exportAllOrders" />
         <button
           type="button"
           :class="['favorite-filter', { active: filterFavorites }]"
@@ -18,15 +18,10 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3.8 2.53 5.13 5.66.82-4.1 4 0.97 5.64L12 16.73 6.94 19.4l.97-5.64-4.1-4 5.66-.82L12 3.8Z"/></svg>
           <span>Избранные</span>
         </button>
-        <select v-model="filterStatus" @change="handleStatusFilterChange" class="input status-filter">
-          <option value="">Все статусы</option>
-          <option value="PENDING">Ожидает</option>
-          <option value="PROCESSING">В обработке</option>
-          <option value="SHIPPED">Отправлен</option>
-          <option value="DELIVERED">Доставлен</option>
-          <option value="RETURNED">Возврат</option>
-          <option value="CANCELLED">Отменён</option>
-        </select>
+        <button ref="filtersTrigger" type="button" class="btn btn-secondary orders-filters-trigger" :aria-expanded="filtersOpen" @click="filtersOpen = true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--bg-card)"/><circle cx="15" cy="17" r="3" fill="var(--bg-card)"/></svg>
+          Фильтры <span v-if="activeFilterCount" class="orders-filters-count">{{ activeFilterCount }}</span>
+        </button>
       </div>
     </div>
 
@@ -38,6 +33,13 @@
       found-label="заказов найдено"
     />
 
+    <div v-if="activeFilterCount" class="orders-active-filters" aria-label="Применённые фильтры">
+      <button v-for="chip in activeFilterChips" :key="chip.key" type="button" :title="`Убрать: ${chip.label}`" @click="removeOrderFilter(chip.key)">{{ chip.label }}<span aria-hidden="true">×</span></button>
+      <button type="button" class="orders-clear-filters" @click="clearOrderFilters">Сбросить фильтры</button>
+    </div>
+    <OrderFiltersDrawer v-if="filtersOpen" :model-value="{ ...advancedFilters, ...(filterStatus ? { statuses: filterStatus } : {}) }" @close="filtersOpen = false" @apply="applyOrderFilters" @options="filterOptions = $event" />
+    <p v-if="ordersLoadError" class="edit-error" role="alert">{{ ordersLoadError }}</p>
+
     <div class="orders-period" aria-label="Период заказов">
       <div class="orders-period__presets">
         <button type="button" :class="['orders-period__preset', { active: isCurrentWeek }]" :aria-pressed="isCurrentWeek" @click="showCurrentWeek">Эта неделя</button>
@@ -48,7 +50,8 @@
         <span class="orders-period__range-separator" aria-hidden="true">—</span>
         <label><span>По</span><input v-model="dateTo" class="input" type="date" :min="dateFrom || undefined" @change="handlePeriodChange"></label>
       </div>
-      <span v-if="periodMode !== 'all'" class="orders-period__hint">По дате создания заказа, МСК</span>
+      <span v-if="search.trim()" class="orders-period__hint">Поиск по заказам за всё время</span>
+      <span v-else-if="periodMode !== 'all'" class="orders-period__hint">По дате создания заказа, МСК</span>
       <span v-else class="orders-period__hint">Заказы за всё время</span>
     </div>
     <p v-if="periodError" class="orders-period__error" role="alert">{{ periodError }}</p>
@@ -170,7 +173,7 @@
                 <div v-if="order.deliveryPickupName || order.shippingAddress" class="order-delivery-cell__detail" :title="order.deliveryPickupName || order.shippingAddress">{{ order.deliveryPickupName || order.shippingAddress }}</div>
               </td>
               <td class="order-amount-cell">
-                <div class="order-amount-cell__total">{{ formatPrice(order.total) }}</div>
+                <div class="order-amount-cell__total">{{ formatPrice(getOrderDetailTotal(order)) }}</div>
                 <div class="order-amount-cell__items">{{ order.items?.length || 0 }} позиций</div>
                 <div v-if="order.origin === 'ADMIN_MANUAL' && Number(order.total) === 0" class="order-amount-cell__reason" :title="order.notes || 'Причина не указана'">{{ order.notes || 'Причина нулевой суммы не указана' }}</div>
                 <div v-if="order.commission || earnedCustomerPoints(order)" class="order-amount-cell__rewards">
@@ -267,7 +270,7 @@
             </div>
             <div class="order-card__row">
               <span class="order-card__label">Сумма</span>
-              <span class="order-card__value">{{ formatPrice(order.total) }}</span>
+              <span class="order-card__value">{{ formatPrice(getOrderDetailTotal(order)) }}</span>
             </div>
             <div v-if="order.commission" class="order-card__row"><span class="order-card__label">Партнёру</span><span class="order-card__value">+{{ formatPrice(order.commission.amount) }}</span></div>
             <div v-if="earnedCustomerPoints(order)" class="order-card__row"><span class="order-card__label">Клиенту</span><span class="order-card__value">+{{ earnedCustomerPoints(order).toLocaleString('ru-RU') }} баллов</span></div>
@@ -873,6 +876,8 @@ import deliveryApi from '../api/delivery'
 import AdminSearchPanel from '../components/AdminSearchPanel.vue'
 import AdminPagination from '../components/AdminPagination.vue'
 import OrderReportExport from '../components/OrderReportExport.vue'
+import OrderFiltersDrawer from '../components/OrderFiltersDrawer.vue'
+import { cleanOrderFilters, orderFilterLabel } from '../components/orderFilterFields'
 import PaymentMethodChip from '../components/PaymentMethodChip.vue'
 import { useAuthStore } from '../store/auth'
 
@@ -911,6 +916,40 @@ const total = ref(0)
 const loading = ref(true)
 const filterStatus = ref(allowedOrderStatuses.has(String(route.query.status || '')) ? String(route.query.status) : '')
 const filterFavorites = ref(route.query.favorites === '1')
+const filtersOpen = ref(false)
+const filtersTrigger = ref(null)
+const advancedFilters = ref(cleanOrderFilters(route.query))
+const ordersLoadError = ref('')
+const filterOptions = ref({ products: [], categories: [], partners: [] })
+function filterChipLabel(key, value) {
+  const item = key === 'productId' ? filterOptions.value.products.find(p => p.id === Number(value)) : key === 'categoryId' ? filterOptions.value.categories.find(p => p.id === Number(value)) : key === 'partnerId' ? filterOptions.value.partners.find(p => p.id === Number(value)) : null
+  return orderFilterLabel(key, item?.title || item?.name || item?.user?.name || item?.user?.email || value)
+}
+const activeFilterChips = computed(() => [
+  ...Object.entries(advancedFilters.value).map(([key, value]) => ({ key, label: filterChipLabel(key, value) })),
+  ...(filterStatus.value ? [{ key: 'legacyStatus', label: orderFilterLabel('statuses', filterStatus.value) }] : []),
+  ...(filterFavorites.value ? [{ key: 'favorites', label: 'Избранные' }] : [])
+])
+const activeFilterCount = computed(() => activeFilterChips.value.length)
+function applyOrderFilters(filters) {
+  advancedFilters.value = cleanOrderFilters(filters)
+  filterStatus.value = ''
+  filtersOpen.value = false
+  handleStatusFilterChange()
+}
+function removeOrderFilter(key) {
+  if (key === 'legacyStatus') filterStatus.value = ''
+  else if (key === 'favorites') filterFavorites.value = false
+  else { const next = { ...advancedFilters.value }; delete next[key]; advancedFilters.value = next }
+  handleStatusFilterChange()
+}
+function clearOrderFilters() {
+  advancedFilters.value = {}
+  filterStatus.value = ''
+  filterFavorites.value = false
+  handleStatusFilterChange()
+}
+
 const search = ref(String(route.query.q || ''))
 const favoriteSavingId = ref(null)
 const selectedOrder = ref(null)
@@ -1020,6 +1059,7 @@ const cancelReasonOptions = [
 const currentPage = ref(Number.isSafeInteger(initialPage) && initialPage > 0 ? initialPage : 1)
 const ORDERS_PER_PAGE = 10
 const listQuery = computed(() => ({
+  ...advancedFilters.value,
   ...(currentPage.value > 1 ? { page: String(currentPage.value) } : {}),
   ...(search.value.trim() ? { q: search.value.trim() } : {}),
   ...(filterStatus.value ? { status: filterStatus.value } : {}),
@@ -1448,15 +1488,17 @@ async function createManualOrder() {
 }
 
 async function fetchOrders() {
-  if (periodMode.value !== 'all' && (!dateFrom.value || !dateTo.value || dateFrom.value > dateTo.value)) return
+  if (!search.value.trim() && periodMode.value !== 'all' && (!dateFrom.value || !dateTo.value || dateFrom.value > dateTo.value)) return
   const requestId = ++ordersRequestId
   loading.value = true
+  ordersLoadError.value = ''
   try {
     const params = {
+      ...advancedFilters.value,
       ...(filterStatus.value ? { status: filterStatus.value } : {}),
       ...(filterFavorites.value ? { favorites: 'true' } : {}),
       ...(search.value.trim() ? { q: search.value.trim() } : {}),
-      ...(periodMode.value === 'all' ? {} : { dateFrom: dateFrom.value, dateTo: dateTo.value }),
+      ...(search.value.trim() || periodMode.value === 'all' ? {} : { dateFrom: dateFrom.value, dateTo: dateTo.value }),
       limit: ORDERS_PER_PAGE,
       offset: (currentPage.value - 1) * ORDERS_PER_PAGE
     }
@@ -1468,7 +1510,7 @@ async function fetchOrders() {
     const lastPage = Math.max(1, Math.ceil(total.value / ORDERS_PER_PAGE))
     if (currentPage.value > lastPage) currentPage.value = lastPage
   } catch (e) {
-    if (requestId === ordersRequestId) console.error(e)
+    if (requestId === ordersRequestId) ordersLoadError.value = e.response?.data?.error || 'Не удалось загрузить заказы. Попробуйте ещё раз.'
   } finally {
     if (requestId === ordersRequestId) loading.value = false
   }
@@ -1721,7 +1763,7 @@ async function exportAllOrders(format, period = {}) {
   exportLoading.value = true
   try {
     const { data } = await axios.get('/api/admin/partners/orders-export/all-orders', {
-      params: { format, ...period },
+      params: { ...advancedFilters.value, ...(filterStatus.value ? { status: filterStatus.value } : {}), ...(filterFavorites.value ? { favorites: 'true' } : {}), ...(search.value.trim() ? { q: search.value.trim() } : period), format },
       responseType: 'blob'
     })
     const url = URL.createObjectURL(data)
@@ -1873,7 +1915,7 @@ function getDeliveryType(order) {
     return 'courier'
   }
 
-  if (order?.deliveryPickupPoint || order?.cdekOrderUuid || order?.deliveryTariffCode) {
+  if (order?.deliveryPickupPoint || order?.cdekOrderUuid || order?.deliveryTariffCode || tariffName.includes('сдэк') || tariffName.includes('cdek')) {
     return 'cdek'
   }
 
@@ -1885,9 +1927,9 @@ function isCdekDelivery(order) {
 }
 
 function getOrderDetailTotal(order) {
-  if (!isCdekDelivery(order)) return Number(order?.total || 0)
-  const itemsTotal = (order?.items || []).reduce((sum, item) => sum + Number(item.price || 0) * Number(item.quantity || 0), 0)
-  return Math.round(Math.max(0, itemsTotal - Number(order?.discountAmount || 0)) * 100) / 100
+  if (!isCdekDelivery(order) || !order?.items?.length) return Number(order?.total || 0)
+  const itemsCents = order.items.reduce((sum, item) => sum + Math.round(Number(item.price || 0) * 100) * Number(item.quantity || 0), 0)
+  return Math.max(0, itemsCents - Math.round(Number(order?.discountAmount || 0) * 100)) / 100
 }
 
 function getFixedPaymentAmount(order) {
@@ -3989,4 +4031,12 @@ watch(manualCityQuery, query => {
     align-items: flex-start;
   }
 }
+</style>
+
+<style>
+.orders-filters-trigger { display:inline-flex; align-items:center; gap:9px; white-space:nowrap; }
+.orders-filters-count { min-width:21px; padding:2px 6px; border-radius:6px; color:var(--accent); background:var(--accent-dim); font-size:12px; }
+.orders-active-filters { display:flex; flex-wrap:wrap; gap:8px; margin:16px 0; }
+.orders-active-filters button { display:flex; align-items:center; gap:10px; max-width:100%; border:1px solid var(--border); border-radius:9px; background:var(--accent-dim); color:var(--accent); font:inherit; font-size:12px; padding:8px 11px; cursor:pointer; }
+.orders-active-filters button span { font-size:18px; line-height:1; }.orders-active-filters .orders-clear-filters { color:var(--text-secondary); background:transparent; }
 </style>

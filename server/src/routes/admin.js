@@ -30,6 +30,7 @@ import { calculateEditedOrderDiscount, calculateOrderEditAmounts, getBilledOrder
 import { resolveManualOrderPromo, claimManualOrderPromo } from '../utils/manualOrderPromo.js'
 import { isActivePartner, isRetiredPartner } from '../utils/promoEligibility.js'
 import { isCustomAdminRole } from '../utils/adminPermissions.js'
+import { applyOrderFilters, applyOrderSearch } from '../utils/orderFilters.js'
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from '../utils/searchText.js'
 
 const router = Router()
@@ -1250,6 +1251,17 @@ router.post('/orders/promo/validate', authenticate, requireAdmin, async (req, re
   }
 })
 
+router.get('/orders/filter-options', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const [products, categories, partners] = await Promise.all([
+      prisma.product.findMany({ select: { id: true, title: true }, orderBy: { title: 'asc' } }),
+      prisma.category.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' } }),
+      prisma.partner.findMany({ select: { id: true, user: { select: { name: true, email: true } } }, orderBy: { id: 'desc' } })
+    ])
+    res.json({ products, categories, partners })
+  } catch (error) { next(error) }
+})
+
 router.get('/orders/customer/:id', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const id = Number(req.params.id)
@@ -1465,8 +1477,10 @@ router.get('/orders/:id/waybill', authenticate, requireAdmin, async (req, res, n
 
 router.get('/orders', authenticate, requireAdmin, async (req, res, next) => {
   try {
-    const { status, favorites, limit = 50, offset = 0, q = '', dateFrom, dateTo } = req.query
+    const { status, favorites, limit = 50, offset = 0, q = '', dateFrom: requestedDateFrom, dateTo: requestedDateTo } = req.query
     const search = String(q || '').trim()
+    const dateFrom = search ? undefined : requestedDateFrom
+    const dateTo = search ? undefined : requestedDateTo
     const parseCalendarDate = value => {
       if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
       const date = new Date(`${value}T00:00:00+03:00`)
@@ -1477,68 +1491,10 @@ router.get('/orders', authenticate, requireAdmin, async (req, res, next) => {
     const toDate = dateTo ? parseCalendarDate(dateTo) : null
     if ((dateFrom && !fromDate) || (dateTo && !toDate) || (fromDate && toDate && fromDate > toDate)) return res.status(400).json({ error: 'Некорректный период заказов' })
     const dateWhere = fromDate ? { createdAt: { gte: fromDate, lt: new Date(toDate.getTime() + 24 * 60 * 60 * 1000) } } : {}
-    const where = { ...dateWhere, ...(status ? { status } : {}) }
-    if (String(favorites || '').toLowerCase() === 'true') where.isFavorite = true
-    let unicodeMatches = null
+    const baseWhere = { ...dateWhere, ...(status ? { status } : {}) }
+    if (String(favorites || '').toLowerCase() === 'true') baseWhere.isFavorite = true
+    const where = await applyOrderSearch(prisma, await applyOrderFilters(prisma, req.query, baseWhere), search)
 
-    if (search && needsUnicodeSearch(search)) {
-      const query = normalizeSearchText(search)
-      const numericId = Number.parseInt(search.replace(/^#/, ''), 10)
-      const digitsSearch = search.replace(/\D/g, '')
-      const [candidates, promoCodes] = await Promise.all([
-        prisma.order.findMany({
-          where,
-          select: {
-            id: true, customerName: true, customerEmail: true, customerPhone: true,
-            shippingAddress: true, deliveryTariffName: true, deliveryCity: true,
-            deliveryPickupPoint: true, deliveryPickupName: true, paymentStatus: true,
-            status: true, paymentId: true, cdekOrderUuid: true, promoCodeId: true
-          },
-          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
-        }),
-        prisma.promoCode.findMany({ select: { id: true, code: true } })
-      ])
-      const promoIds = new Set(promoCodes.filter(promo => matchesAnySearchText(query, [promo.code])).map(promo => promo.id))
-      unicodeMatches = candidates.filter(order =>
-        order.id === numericId ||
-        (digitsSearch && String(order.customerPhone || '').includes(digitsSearch)) ||
-        (order.promoCodeId && promoIds.has(order.promoCodeId)) ||
-        matchesAnySearchText(query, [
-          order.customerName, order.customerEmail, order.customerPhone, order.shippingAddress,
-          order.deliveryTariffName, order.deliveryCity, order.deliveryPickupPoint,
-          order.deliveryPickupName, order.paymentStatus, order.status,
-          order.paymentId, order.cdekOrderUuid
-        ])
-      ).map(order => order.id)
-      where.id = { in: unicodeMatches.slice(Number(offset), Number(offset) + Number(limit)) }
-    } else if (search) {
-      const numericId = Number.parseInt(search.replace(/^#/, ''), 10)
-      const digitsSearch = search.replace(/\D/g, '')
-      const promoCodes = await prisma.promoCode.findMany({
-        where: { code: { contains: search.toUpperCase() } },
-        select: { id: true }
-      })
-      const promoCodeIds = promoCodes.map(promoCode => promoCode.id)
-
-      where.OR = [
-        ...(Number.isFinite(numericId) ? [{ id: numericId }] : []),
-        { customerName: { contains: search } },
-        { customerEmail: { contains: search } },
-        { customerPhone: { contains: search } },
-        ...(digitsSearch ? [{ customerPhone: { contains: digitsSearch } }] : []),
-        { shippingAddress: { contains: search } },
-        { deliveryTariffName: { contains: search } },
-        { deliveryCity: { contains: search } },
-        { deliveryPickupPoint: { contains: search } },
-        { deliveryPickupName: { contains: search } },
-        { paymentStatus: { contains: search.toUpperCase() } },
-        { status: { contains: search.toUpperCase() } },
-        { paymentId: { contains: search } },
-        { cdekOrderUuid: { contains: search } },
-        ...(promoCodeIds.length ? [{ promoCodeId: { in: promoCodeIds } }] : [])
-      ]
-    }
-    
     const [orders, total, statusGroups] = await Promise.all([
       prisma.order.findMany({
         where,
@@ -1577,14 +1533,14 @@ router.get('/orders', authenticate, requireAdmin, async (req, res, next) => {
             }
           }
         },
-        take: unicodeMatches ? undefined : parseInt(limit),
-        skip: unicodeMatches ? undefined : parseInt(offset),
+        take: Math.min(1000, Math.max(1, parseInt(limit) || 50)),
+        skip: Math.max(0, parseInt(offset) || 0),
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }]
       }),
-      unicodeMatches ? Promise.resolve(unicodeMatches.length) : prisma.order.count({ where }),
+      prisma.order.count({ where }),
       prisma.order.groupBy({
         by: ['status'],
-        where: dateWhere,
+        where,
         _count: { _all: true }
       })
     ])

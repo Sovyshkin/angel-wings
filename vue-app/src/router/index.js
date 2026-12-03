@@ -26,6 +26,7 @@ const routes = [
   { path: '/', name: 'Home', component: Home },
   { path: '/catalog', name: 'Catalog', component: Catalog },
   { path: '/cart', name: 'Cart', component: Cart },
+  { path: '/cart/pickup-points', name: 'CheckoutPickupPoints', component: Cart },
   { path: '/product/:id', name: 'ProductDetail', component: ProductDetail },
   { path: '/auth', name: 'Auth', component: Auth },
   { path: '/forgot-password', redirect: '/auth' },
@@ -57,6 +58,7 @@ const router = createRouter({
         behavior: 'smooth'
       }
     }
+    if (to.path === '/cart' && from.path === '/cart') return false
     if (!from.name) return false
     if (savedPosition) return savedPosition
     return { top: 0 }

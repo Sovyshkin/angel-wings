@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onScopeDispose } from 'vue'
+import { prepareWinterAssets, waitForWinterAssets } from '../composables/seasonAssets'
 
 function initialSeason() {
   const saved = localStorage.getItem('siteSeason')
@@ -22,9 +23,29 @@ export const useThemeStore = defineStore('theme', () => {
   const isWinter = ref(initialSeason() === 'winter')
   const isDark = computed(() => isWinter.value)
 
-  function toggleSeason() {
-    isWinter.value = !isWinter.value
+  const isSwitching = ref(false)
+  async function toggleSeason() {
+    if (isSwitching.value) return
+    isSwitching.value = true
+    try {
+      if (!isWinter.value) await waitForWinterAssets()
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      isWinter.value = !isWinter.value
+    } finally {
+      isSwitching.value = false
+    }
   }
+
+  // Warm the next edition during idle time, away from the initial entrance.
+  let idleHandle
+  if (!isWinter.value) {
+    if ('requestIdleCallback' in window) idleHandle = window.requestIdleCallback(prepareWinterAssets)
+    else idleHandle = setTimeout(prepareWinterAssets, 1500)
+  }
+  onScopeDispose(() => {
+    if ('cancelIdleCallback' in window) window.cancelIdleCallback(idleHandle)
+    else clearTimeout(idleHandle)
+  })
 
   watch(isWinter, value => {
     const season = value ? 'winter' : 'default'
@@ -33,5 +54,5 @@ export const useThemeStore = defineStore('theme', () => {
   }, { flush: 'sync' })
 
   initializeAppearance()
-  return { isDark, isWinter, toggleSeason }
+  return { isDark, isWinter, isSwitching, toggleSeason }
 })

@@ -1,0 +1,292 @@
+/* One persistent map on the left; every search control stays with the results. */
+.checkout-pickup-page .checkout-pickup-workspace {
+  display:grid;
+  grid-template-columns:minmax(0, 3fr) minmax(340px, 2fr);
+  flex:1;
+  min-height:0;
+  overflow:hidden;
+  border-top:1px solid var(--border);
+}
+.checkout-pickup-page .checkout-pickup-map {
+  position:relative;
+  min-width:0;
+  min-height:0;
+  padding-right:24px;
+  padding-top:20px;
+  border-right:1px solid var(--border);
+}
+.checkout-pickup-page .checkout-pickup-map :deep(.pickup-map-shell),
+.checkout-pickup-page .checkout-pickup-map :deep(.pickup-map) {
+  height:100%;
+  min-height:0;
+  border:0;
+  border-radius:0;
+}
+.checkout-pickup-sidebar {
+  min-width:0;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+  padding:20px 0 0 24px;
+}
+.checkout-pickup-tools {
+  flex:none;
+  min-width:0;
+  position:relative;
+  z-index:5;
+}
+.checkout-pickup-page .checkout-pickup-tools .pickup-search {
+  margin:0 0 8px;
+}
+.checkout-pickup-page .checkout-pickup-tools .pickup-search-hint {
+  font-size:12px;
+  line-height:1.55;
+  margin:0 0 14px;
+}
+.checkout-pickup-page .checkout-pickup-tools .found-info {
+  padding-bottom:12px;
+}
+.checkout-pickup-page .checkout-pickup-tools :is(.favorite-pickup-panel,.recent-pickup-panel) {
+  margin:0 0 12px;
+  padding:0 0 10px;
+  max-height:110px;
+}
+.checkout-pickup-tools .pickup-search .input {
+  padding-inline:12px;
+}
+.checkout-pickup-results {
+  flex:1;
+  min-height:0;
+  display:flex;
+  flex-direction:column;
+}
+.checkout-pickup-page .checkout-pickup-results .pickup-explorer__toolbar {
+  display:grid;
+  grid-template-columns:1fr 1fr;
+  gap:10px;
+  padding:0 0 16px;
+}
+.checkout-pickup-results .pickup-explorer__toolbar>label:first-child {
+  grid-column:auto;
+}
+.checkout-pickup-results .pickup-explorer__field {
+  min-width:0;
+}
+.checkout-pickup-results .pickup-explorer__favorite-filter {
+  grid-column:auto;
+}
+.checkout-pickup-results .pickup-explorer__geo:last-child {
+  grid-column:1 / -1;
+}
+.checkout-pickup-page .checkout-pickup-results .pickup-explorer__list-column {
+  position:static;
+  height:auto;
+  padding:0;
+  flex:1;
+  min-height:0;
+  background:none;
+  border:0;
+  border-radius:0;
+  box-shadow:none;
+}
+.checkout-pickup-results .pickup-list {
+  scrollbar-width:thin;
+}
+.checkout-pickup-page .checkout-pickup-results .pickup-explorer__count {
+  border-top:1px solid var(--border);
+  padding:12px 0;
+  font-size:12px;
+}
+.checkout-pickup-sidebar-empty {
+  flex:1;
+  display:flex;
+  flex-direction:column;
+  justify-content:center;
+  padding:24px 12px 24px 0;
+}
+.checkout-pickup-sidebar-empty h2 {
+  margin:0 0 10px;
+  font:600 22px/1.3 var(--font-body);
+  letter-spacing:-.02em;
+}
+.checkout-pickup-sidebar-empty p {
+  color:var(--text-secondary);
+  font-size:14px;
+  line-height:1.65;
+  margin:0;
+}
+@media (max-width:1023px) and (min-width:768px) {
+  .checkout-pickup-page .checkout-pickup-workspace {
+    grid-template-columns:minmax(0, 1fr) minmax(320px, .9fr);
+  }
+  .checkout-pickup-sidebar { padding-left:18px; }
+  .checkout-pickup-page .checkout-pickup-map { padding-right:18px; }
+}
+@media (max-width:767px) {
+  .checkout-pickup-page .checkout-pickup-workspace {
+    display:block;
+    position:relative;
+    border-top:0;
+  }
+  .checkout-pickup-page .checkout-pickup-map {
+    position:absolute;
+    inset:0;
+    border:0;
+    padding:0;
+  }
+  .checkout-pickup-page .checkout-pickup-sidebar {
+    position:absolute;
+    z-index:3;
+    left:0;
+    right:0;
+    bottom:0;
+    height:58%;
+    min-height:0;
+    padding:0 12px;
+    border:1px solid var(--border);
+    border-bottom:0;
+    border-radius:16px 16px 0 0;
+    background:var(--bg-primary);
+    box-shadow:0 -8px 24px #0001;
+    transition:height .25s ease;
+  }
+  .checkout-pickup-page--compact .checkout-pickup-sidebar { height:48px; }
+  .checkout-pickup-page--full .checkout-pickup-sidebar { height:96%; }
+  .checkout-pickup-page .checkout-sheet-handle { min-height:44px; margin:0; }
+  .checkout-pickup-page .checkout-pickup-tools .pickup-search { gap:8px; margin-bottom:8px; }
+  .checkout-pickup-page .checkout-pickup-tools details { max-height:70px; margin-bottom:8px; }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__toolbar {
+    grid-template-columns:minmax(0, 1fr) minmax(0, 1fr);
+    gap:6px 8px;
+    padding-bottom:8px;
+  }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__toolbar>label:first-child { grid-column:auto; }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__toolbar>label:nth-child(2) { grid-row:auto; }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__geo { grid-column:1 / -1; }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__toolbar .input { height:38px; }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__list-column {
+    position:static;
+    height:auto;
+    min-height:0;
+    padding:0;
+    border:0;
+    border-radius:0;
+    background:none;
+  }
+  .checkout-pickup-page .checkout-pickup-results .pickup-explorer__count { display:block; padding:8px 0; }
+  .checkout-pickup-sidebar-empty { justify-content:flex-start; padding:18px 0; overflow-y:auto; }
+  .checkout-pickup-sidebar-empty h2 { font-size:18px; }
+  .checkout-pickup-sidebar-empty p { font-size:12px; }
+  .checkout-pickup-page--compact .checkout-pickup-sidebar> :not(.checkout-sheet-handle) { visibility:hidden; }
+  .checkout-pickup-page--half .checkout-pickup-tools :is(.favorite-pickup-panel,.recent-pickup-panel) { display:none; }
+  .checkout-pickup-page--half .checkout-pickup-results .pickup-explorer__toolbar { display:none; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .checkout-pickup-page .checkout-pickup-sidebar { transition:none; }
+}
+
+/* A single framed workspace and a compact confirmation card, in checkout tokens. */
+.checkout-redesign.checkout-redesign--pickup {
+  padding:24px clamp(16px,3vw,48px) 20px;
+  min-height:560px;
+}
+.checkout-pickup-page .checkout-pickup-workspace {
+  border:1px solid var(--border);
+  border-radius:20px;
+  background:color-mix(in srgb,var(--bg-primary) 88%,transparent);
+}
+.checkout-pickup-page .checkout-pickup-map {
+  padding:0;
+  overflow:hidden;
+}
+.checkout-pickup-page .checkout-pickup-sidebar { padding:20px 20px 0; }
+.checkout-pickup-page .checkout-pickup-confirm {
+  display:grid;
+  grid-template-columns:44px minmax(0,1fr) auto;
+  gap:16px;
+  align-items:center;
+  margin-top:14px;
+  padding:18px 22px;
+  border:1px solid var(--border);
+  border-radius:20px;
+  background:color-mix(in srgb,var(--bg-primary) 94%,var(--accent) 6%);
+  box-shadow:0 6px 24px #0000000a;
+}
+.checkout-pickup-confirm__icon {
+  display:grid;
+  place-items:center;
+  width:44px;
+  height:44px;
+  border:1px solid var(--border);
+  border-radius:13px;
+  background:color-mix(in srgb,var(--accent) 10%,transparent);
+  color:var(--accent);
+}
+.checkout-pickup-page .checkout-pickup-confirm__details { gap:5px; }
+.checkout-pickup-page .checkout-pickup-confirm strong {
+  font:600 15px/1.35 var(--font-body);
+  overflow-wrap:anywhere;
+}
+.checkout-pickup-page .checkout-pickup-confirm__details>span {
+  font:400 13px/1.5 var(--font-body);
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.checkout-pickup-page .checkout-pickup-confirm .btn {
+  width:auto;
+  min-width:224px;
+  max-width:100%;
+  height:auto;
+  min-height:48px;
+  margin:0;
+  padding:13px 22px;
+  border:1px solid transparent;
+  border-radius:13px;
+  font:600 14px/1.4 var(--font-body);
+  color:var(--bg-primary);
+  background:var(--accent);
+  box-shadow:none;
+}
+.checkout-pickup-page .checkout-pickup-confirm .btn:disabled {
+  opacity:1;
+  background:color-mix(in srgb,var(--text-secondary) 10%,var(--bg-primary));
+  border-color:var(--border);
+  color:var(--text-secondary);
+  cursor:not-allowed;
+  transform:none;
+}
+@media (max-width:767px) {
+  .checkout-redesign.checkout-redesign--pickup {
+    padding:16px 12px max(12px,env(safe-area-inset-bottom));
+    min-height:0;
+    height:calc(100dvh - var(--header-height));
+  }
+  .checkout-pickup-page .checkout-pickup-heading { margin-bottom:14px; }
+  .checkout-pickup-page .checkout-pickup-heading h1 { font-size:22px; }
+  .checkout-pickup-page .checkout-pickup-workspace { border-radius:16px; }
+  .checkout-pickup-page .checkout-pickup-sidebar { padding:0 12px; }
+  .checkout-pickup-page .checkout-pickup-confirm {
+    grid-template-columns:32px minmax(0,1fr);
+    gap:10px;
+    padding:12px;
+    margin-top:10px;
+    border-radius:16px;
+  }
+  .checkout-pickup-confirm__icon { width:32px; height:36px; border-radius:10px; }
+  .checkout-pickup-page .checkout-pickup-confirm strong { font-size:13px; }
+  .checkout-pickup-page .checkout-pickup-confirm__details>span {
+    font-size:11px;
+    display:-webkit-box;
+    -webkit-line-clamp:2;
+    -webkit-box-orient:vertical;
+    overflow:hidden;
+  }
+  .checkout-pickup-page .checkout-pickup-confirm .btn {
+    grid-column:1 / -1;
+    width:100%;
+    min-width:0;
+    min-height:44px;
+    padding:11px 16px;
+    font-size:13px;
+  }
+}

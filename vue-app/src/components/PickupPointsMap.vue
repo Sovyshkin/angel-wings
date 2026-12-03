@@ -16,10 +16,10 @@
       <button type="button" class="pickup-map-actions__nearest" :disabled="geoBusy" @click.stop="emit('nearest')">{{ geoBusy ? 'Определяем…' : 'Ближайший ко мне' }}</button>
     </div>
     <p v-if="geoError" class="pickup-map-geo-error" role="alert">{{ geoError }}</p>
-    <div v-if="!mappablePoints.length" class="pickup-map-message">У этих пунктов нет координат. Выберите ПВЗ в списке рядом.</div>
-    <div v-else-if="mapState !== 'ready'" class="pickup-map-message" role="status">
+    <div v-if="mapState !== 'ready'" class="pickup-map-message" role="status">
       {{ mapState === 'loading' ? 'Загружаем карту ПВЗ…' : mapState === 'missing-key' ? 'Карта не настроена на сайте. Выберите ПВЗ в списке рядом.' : 'Не удалось загрузить карту. Выберите ПВЗ в списке рядом.' }}
     </div>
+    <div v-else-if="points.length && !mappablePoints.length" class="pickup-map-message">У этих пунктов нет координат. Выберите ПВЗ в списке рядом.</div>
   </div>
 </template>
 
@@ -64,8 +64,9 @@ function changeZoom(step) {
 }
 
 function fitPoints(collection, maxZoom = 14) {
-  if (!map || !collection.getLength()) return
-  if (collection.getLength() === 1) {
+  const count = collection.getGeoObjects ? collection.getGeoObjects().length : collection.getLength()
+  if (!map || !count) return
+  if (count === 1) {
     map.setCenter(collection.getBounds()[0], maxZoom)
     return
   }
@@ -86,9 +87,9 @@ function renderPoints(fit = true) {
       { preset: 'islands#circleDotIcon', iconColor: markerColor(point.code), hasBalloon: false, hasHint: false }
     )
     marker.events.add('click', () => emit('preview', point))
-    pointCollection.add(marker)
     markers.set(point.code, marker)
   }
+  pointCollection.add([...markers.values()])
   if (fit) fitPoints(pointCollection)
 }
 
@@ -127,7 +128,7 @@ onMounted(async () => {
     map.events.add('boundschange', event => {
       if (event.get('newZoom') !== event.get('oldZoom')) mapZoom.value = event.get('newZoom')
     })
-    pointCollection = new ymaps.GeoObjectCollection()
+    pointCollection = new ymaps.Clusterer({ preset: 'islands#invertedBlueClusterIcons', groupByCoordinates: false, clusterDisableClickZoom: false, clusterOpenBalloonOnClick: false })
     userCollection = new ymaps.GeoObjectCollection()
     map.geoObjects.add(pointCollection).add(userCollection)
     renderPoints()
