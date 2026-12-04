@@ -747,15 +747,21 @@ onMounted(() => {
   color: var(--accent);
 }
 
+.product-form {
+  min-width: 0;
+  container-type: inline-size;
+}
+
 .form-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0;
   padding: 0;
   overflow: hidden;
 }
 
 .form-section {
+  min-width: 0;
   padding: 2rem;
   border-right: 1px solid var(--border);
 }
@@ -851,7 +857,7 @@ onMounted(() => {
 
 .form-row {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 1rem;
 }
 
@@ -1117,9 +1123,25 @@ onMounted(() => {
 
 .form-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 1rem;
   margin-top: 1.5rem;
+}
+
+.form-actions .btn {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+/* The expanded sidebar reduces the editor width without changing the viewport. */
+@container (max-width: 900px) {
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-section { border-right: 0; border-bottom: 1px solid var(--border); }
+  .form-section:last-child { border-bottom: 0; }
+  .form-section:first-child { border-radius: var(--radius) var(--radius) 0 0; }
+  .form-section:last-child { border-radius: 0 0 var(--radius) var(--radius); }
+  .recommendations-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .error-message {
