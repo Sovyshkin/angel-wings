@@ -1,4 +1,5 @@
 import { creditUserPoints } from '../utils/userPoints.js'
+import { CLOSED_POINTS_CAMPAIGN_KEYS, isClosedPointsCampaign } from '../utils/closedPointsCampaigns.js'
 
 export const POINTS_CAMPAIGN_KEY = 'points-4000-2026-10-30'
 export const POINTS_CAMPAIGN_AMOUNT = 4000
@@ -14,6 +15,7 @@ export function oneCalendarMonthAfter(date) {
 }
 
 export async function claimPointsCampaignOffer(db, userId, now = new Date(), campaignKey = POINTS_CAMPAIGN_KEY) {
+  if (isClosedPointsCampaign(campaignKey)) throw Object.assign(new Error('Эта акция завершена. Получение подарочных баллов больше недоступно.'), { status: 410 })
   return db.$transaction(async (tx) => {
     const offer = await tx.pointCampaignOffer.findUnique({
       where: { campaignKey_userId: { campaignKey, userId } }
@@ -47,16 +49,20 @@ export async function claimPointsCampaignOffer(db, userId, now = new Date(), cam
   })
 }
 
-export async function expireDuePointsCampaignOffers(db, now = new Date()) {
+export async function expireDuePointsCampaignOffers(db, now = new Date(), { campaignKey, userId } = {}) {
   const due = await db.pointCampaignOffer.findMany({
-    where: { claimedAt: { not: null }, expiresAt: { lte: now }, expiredAt: null },
+    where: { claimedAt: { not: null }, expiredAt: null,
+      ...(campaignKey ? { campaignKey } : {}), ...(userId ? { userId } : {}),
+      OR: [{ expiresAt: { lte: now } }, { campaignKey: { in: [...CLOSED_POINTS_CAMPAIGN_KEYS] } }] },
     select: { id: true }
   })
   let expired = 0
   for (const { id } of due) {
     await db.$transaction(async (tx) => {
       const offer = await tx.pointCampaignOffer.findUnique({ where: { id } })
-      if (!offer || offer.expiredAt || !offer.claimedAt || !offer.expiresAt || offer.expiresAt > now) return
+      if (!offer || offer.expiredAt || !offer.claimedAt) return
+      const closed = isClosedPointsCampaign(offer.campaignKey)
+      if (!closed && (!offer.expiresAt || offer.expiresAt > now)) return
       const remaining = Math.max(0, offer.remainingPoints)
       const user = await tx.user.findUnique({ where: { id: offer.userId }, select: { pointsBalance: true } })
       const amount = Math.min(remaining, Math.max(0, Number(user?.pointsBalance || 0)))
@@ -78,7 +84,7 @@ export async function expireDuePointsCampaignOffers(db, now = new Date()) {
             balanceAfter: updated.pointsBalance,
             type: 'CAMPAIGN_EXPIRE',
             batchId: offer.campaignKey,
-            message: 'Срок действия подарочных баллов истёк'
+            message: closed ? 'Акция «Подарок Angel Wings: 4 000 баллов» завершена. Неиспользованный остаток аннулирован' : 'Срок действия подарочных баллов истёк'
           }
         })
       }

@@ -474,6 +474,7 @@ function getPaymentStatusTone(status) {
 }
 
 function getPointTransactionTitle(transaction) {
+  if (transaction.type === 'CAMPAIGN_EXPIRE') return 'Сгорание подарочных баллов'
   if (transaction.type === 'ORDER_REFUND') return `Возврат по заказу #${transaction.orderId || '—'}`
   if (transaction.amount > 0) return 'Начисление баллов'
   if (transaction.type === 'ORDER_SPEND') return `Списание в заказе #${transaction.orderId || '—'}`

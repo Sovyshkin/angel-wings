@@ -1,6 +1,8 @@
 import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
 import { authenticate } from '../middleware/auth.js'
+import { expireDuePointsCampaignOffers } from '../services/pointsCampaign.js'
+import { CLOSED_POINTS_CAMPAIGN_KEYS } from '../utils/closedPointsCampaigns.js'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -20,6 +22,7 @@ function mapTransaction(transaction) {
 
 router.get('/summary', authenticate, async (req, res, next) => {
   try {
+    await expireDuePointsCampaignOffers(prisma, new Date(), { userId: req.user.id })
     const [user, recentTransactions, unseenCredits] = await Promise.all([
       prisma.user.findUnique({
         where: { id: req.user.id },
@@ -34,6 +37,7 @@ router.get('/summary', authenticate, async (req, res, next) => {
         where: {
           userId: req.user.id,
           type: 'ADMIN_CREDIT',
+          OR: [{ batchId: null }, { batchId: { notIn: [...CLOSED_POINTS_CAMPAIGN_KEYS] } }],
           amount: { gt: 0 },
           seenAt: null
         },
@@ -56,6 +60,7 @@ router.get('/summary', authenticate, async (req, res, next) => {
 // amount and spends points atomically, so this endpoint never reserves balance.
 router.post('/spend/preview', authenticate, async (req, res, next) => {
   try {
+    await expireDuePointsCampaignOffers(prisma, new Date(), { userId: req.user.id })
     const amount = Number(req.body?.amount)
     const maxSpendable = Number(req.body?.maxSpendable)
     if (!Number.isSafeInteger(amount) || amount <= 0) {

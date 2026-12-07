@@ -1,4 +1,5 @@
 import { v4 as uuidv4 } from 'uuid'
+import { CLOSED_POINTS_CAMPAIGN_KEYS, isClosedPointsCampaign } from './closedPointsCampaigns.js'
 
 export const USER_POINT_TYPES = {
   ADMIN_CREDIT: 'ADMIN_CREDIT',
@@ -26,9 +27,9 @@ export async function debitUserPointsByAdmin(tx, { userId, amount, reset = false
   const offers = await tx.pointCampaignOffer.findMany({
     where: { userId, claimedAt: { not: null }, expiredAt: null, remainingPoints: { gt: 0 } },
     orderBy: { expiresAt: 'asc' },
-    select: { id: true, expiresAt: true, remainingPoints: true }
+    select: { id: true, expiresAt: true, remainingPoints: true, campaignKey: true }
   })
-  const expiredPoints = offers.reduce((sum, offer) => sum + (offer.expiresAt && offer.expiresAt <= now ? offer.remainingPoints : 0), 0)
+  const expiredPoints = offers.reduce((sum, offer) => sum + (isClosedPointsCampaign(offer.campaignKey) || offer.expiresAt && offer.expiresAt <= now ? offer.remainingPoints : 0), 0)
   if (!reset && user.pointsBalance - expiredPoints < amount) {
     throw Object.assign(new Error('Недостаточно действующих баллов для списания'), { status: 400 })
   }
@@ -45,7 +46,7 @@ export async function debitUserPointsByAdmin(tx, { userId, amount, reset = false
   let remaining = amount
   for (const offer of offers) {
     if (!reset && remaining <= 0) break
-    if (!reset && (!offer.expiresAt || offer.expiresAt <= now)) continue
+    if (!reset && (isClosedPointsCampaign(offer.campaignKey) || !offer.expiresAt || offer.expiresAt <= now)) continue
     const applied = reset ? offer.remainingPoints : Math.min(remaining, offer.remainingPoints)
     const changed = await tx.pointCampaignOffer.updateMany({
       where: { id: offer.id, expiredAt: null, remainingPoints: { gte: applied } },
@@ -121,7 +122,8 @@ export async function spendUserPoints(tx, { userId, amount, orderId = null }) {
   const [balanceOwner, expiredOffers] = await Promise.all([
     tx.user.findUnique({ where: { id: userId }, select: { pointsBalance: true } }),
     tx.pointCampaignOffer.findMany({
-      where: { userId, claimedAt: { not: null }, expiresAt: { lte: now }, expiredAt: null, remainingPoints: { gt: 0 } },
+      where: { userId, claimedAt: { not: null }, expiredAt: null, remainingPoints: { gt: 0 },
+        OR: [{ expiresAt: { lte: now } }, { campaignKey: { in: [...CLOSED_POINTS_CAMPAIGN_KEYS] } }] },
       select: { remainingPoints: true }
     })
   ])
@@ -136,6 +138,7 @@ export async function spendUserPoints(tx, { userId, amount, orderId = null }) {
     where: {
       userId,
       claimedAt: { not: null },
+      campaignKey: { notIn: [...CLOSED_POINTS_CAMPAIGN_KEYS] },
       expiresAt: { gt: now },
       expiredAt: null,
       remainingPoints: { gt: 0 }
@@ -217,7 +220,7 @@ export async function refundUserPointsForOrder(tx, { order, createdById = null }
   const now = new Date()
   let expiredCampaignSpend = 0
   for (const spend of campaignSpends) {
-    if (spend.offer.claimedAt && !spend.offer.expiredAt && spend.offer.expiresAt > now) {
+    if (!isClosedPointsCampaign(spend.offer.campaignKey) && spend.offer.claimedAt && !spend.offer.expiredAt && spend.offer.expiresAt > now) {
       await tx.pointCampaignOffer.update({
         where: { id: spend.offerId },
         data: { remainingPoints: { increment: spend.amount } }
@@ -266,7 +269,7 @@ export async function reverseUserPointsRefundForOrder(tx, { order, createdById =
   const spends = await tx.pointCampaignSpend.findMany({ where: { orderId }, include: { offer: true } })
   const now = new Date()
   if (spends.some(spend => spend.offer.expiresAt && spend.offer.expiresAt > latest.createdAt &&
-      (spend.offer.expiredAt || spend.offer.expiresAt <= now))) {
+      (isClosedPointsCampaign(spend.offer.campaignKey) || spend.offer.expiredAt || spend.offer.expiresAt <= now))) {
     throw Object.assign(new Error('Возвращённые подарочные баллы уже сгорели. Для возобновления заказа нужна ручная сверка баланса.'), { status: 409 })
   }
   const user = await tx.user.updateMany({
@@ -275,7 +278,7 @@ export async function reverseUserPointsRefundForOrder(tx, { order, createdById =
   })
   if (user.count !== 1) throw Object.assign(new Error('Клиент уже потратил возвращённые баллы. Сначала восстановите их баланс.'), { status: 409 })
   for (const spend of spends) {
-    if (!spend.offer.claimedAt || spend.offer.expiredAt || !spend.offer.expiresAt || spend.offer.expiresAt <= now) continue
+    if (isClosedPointsCampaign(spend.offer.campaignKey) || !spend.offer.claimedAt || spend.offer.expiredAt || !spend.offer.expiresAt || spend.offer.expiresAt <= now) continue
     const result = await tx.pointCampaignOffer.updateMany({
       where: { id: spend.offerId, remainingPoints: { gte: spend.amount } },
       data: { remainingPoints: { decrement: spend.amount } }

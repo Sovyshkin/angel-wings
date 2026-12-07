@@ -164,6 +164,7 @@ async function send() {
 }
 
 try {
+  if (mode === '--prepare' || mode === '--send') throw new Error('Акция points-4000-2026-10-30 завершена. Повторный запуск рассылки запрещён.')
   if (mode === '--preview') {
     const preview = await getPreview()
     console.log(JSON.stringify({

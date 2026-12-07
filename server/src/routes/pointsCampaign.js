@@ -3,6 +3,7 @@ import { PrismaClient } from '@prisma/client'
 import { authenticate } from '../middleware/auth.js'
 import { claimPointsCampaignOffer, POINTS_CAMPAIGN_KEY } from '../services/pointsCampaign.js'
 import { renderCampaignText } from '../services/customPointsCampaign.js'
+import { isClosedPointsCampaign } from '../utils/closedPointsCampaigns.js'
 
 const router = Router()
 const prisma = new PrismaClient()
@@ -16,6 +17,7 @@ router.get('/offer', authenticate, async (req, res, next) => {
     const byKey = new Map(campaigns.map(campaign => [campaign.key, { ...JSON.parse(campaign.settingsJson), status: campaign.status }]))
     const now = new Date()
     const offer = offers.find(item => {
+      if (isClosedPointsCampaign(item.campaignKey)) return false
       if (item.claimedAt) return false
       if (item.campaignKey === POINTS_CAMPAIGN_KEY) return true
       const settings = byKey.get(item.campaignKey)

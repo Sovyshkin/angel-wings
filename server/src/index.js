@@ -36,6 +36,7 @@ import { startRecoveryWorker } from './services/recovery.js'
 import { startCdekRegistrationWorker } from './services/cdekRegistrationWorker.js'
 import { errorHandler } from './middleware/errorHandler.js'
 import { uploadDir } from './utils/fileUpload.js'
+import { expireDuePointsCampaignOffers, POINTS_CAMPAIGN_KEY } from './services/pointsCampaign.js'
 
 dotenv.config()
 
@@ -49,6 +50,15 @@ try {
 
 const app = express()
 const prisma = new PrismaClient()
+
+// Reconcile the completed universal campaign before accepting new requests.
+try {
+  const expired = await expireDuePointsCampaignOffers(prisma, new Date(), { campaignKey: POINTS_CAMPAIGN_KEY })
+  if (expired) console.log('[POINTS_CAMPAIGN] closed legacy campaign offers:', expired)
+} catch (error) {
+  // Claim/spend guards still block these points if reconciliation needs retrying.
+  console.error('[POINTS_CAMPAIGN] legacy closure failed; retry via points:campaign-close:', error.message)
+}
 
 app.use(cors())
 app.use(express.json({ limit: '10mb' }))

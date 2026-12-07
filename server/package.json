@@ -42,6 +42,7 @@
     "telegram:enqueue": "node scripts/enqueue-telegram-order.mjs",
     "points:campaign-preview": "node scripts/preview-points-campaign.mjs",
     "points:campaign": "node scripts/run-points-campaign.mjs",
+    "points:campaign-close": "node scripts/close-legacy-points-campaign.mjs",
     "db:seed": "node prisma/seed.js",
     "admin:set-email": "node scripts/change-admin-email.mjs",
     "import:products": "node import-products.js",
