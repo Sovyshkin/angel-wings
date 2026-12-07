@@ -546,6 +546,19 @@ html[data-season="winter"] .winter-pendulum-idle { animation: winter-gentle-sway
 html[data-season="winter"] .winter-header-decor__toy--two .winter-pendulum-idle { animation-duration: 9.3s; animation-delay: -3s; }
 html[data-season="winter"] .winter-header-decor__toy--three .winter-pendulum-idle { animation-duration: 6.8s; animation-delay: -5s; }
 html[data-season="winter"] .winter-header-decor__toy img { position: static; display: block; width: 100%; height: auto; }
+/* These raster assets contain a faint rectangular matte. Keep only the
+   ornament silhouette so it also composites cleanly over white product photos. */
+html[data-season="winter"] .winter-header-decor__toy--one { --winter-bauble-mask: url('/season/winter/bauble-snowflake-mask.svg'); }
+html[data-season="winter"] .winter-header-decor__toy--two { --winter-bauble-mask: url('/season/winter/bauble-vial-mask.svg'); }
+html[data-season="winter"] .winter-header-decor__toy--three { --winter-bauble-mask: url('/season/winter/bauble-snow-mask.svg'); }
+html[data-season="winter"] .winter-header-decor__toy img {
+  -webkit-mask-image: var(--winter-bauble-mask);
+  mask-image: var(--winter-bauble-mask);
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
 html[data-season="winter"] .winter-ornaments > [data-winter-physics] { position: absolute; display: block; height: auto; }
 html[data-season="winter"] .winter-ornaments .winter-physics__body { display: block; transform-origin: center; }
 html[data-season="winter"] .winter-ornaments .winter-physics__body img { position: static; display: block; width: 100%; height: auto; }

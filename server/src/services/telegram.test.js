@@ -6,6 +6,15 @@ import { buildOrderMessage, notifyOrderToTelegram } from './telegram.js'
 
 const plain = message => message.replace(/\u00a0|\u202f/g, ' ')
 
+test('free needles are identified as a gift without changing paid packs', () => {
+  const message = plain(buildOrderMessage({ id: 1, total: 900, items: [
+    { productId: 169, product: { title: 'Иглы для шприц-ручек' }, price: 900, quantity: 1 },
+    { productId: 169, product: { title: 'Иглы для шприц-ручек' }, price: 0, quantity: 1 }
+  ] }))
+  assert.match(message, /Иглы для шприц-ручек — 1 шт, 900 ₽/)
+  assert.match(message, /Иглы для шприц-ручек \(подарок\) — 1 шт, 0 ₽/)
+})
+
 test('compact order shows promo, both point deductions and Moscow date', () => {
   const message = plain(buildOrderMessage({ id: 1001, createdAt: '2026-12-03T21:30:00Z',
     status: 'pending', paymentStatus: 'PAID', paymentType: 'card',

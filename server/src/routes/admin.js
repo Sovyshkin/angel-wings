@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { claimDecemberGift } from '../services/decemberGift.js'
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { readFile, unlink } from 'node:fs/promises'
@@ -1359,6 +1360,8 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
         if (user?.partnerBindingDisabled) await tx.user.update({ where: { id: userId }, data: { partnerBindingDisabled: false } })
       }
       await claimManualOrderPromo(tx, promo.promoCode, userId)
+      const manualOrderItems = normalizedItems.map(item => ({ ...item, stockDeductedQuantity: 0, dosageStockDeducted: 0 }))
+      const gift = await claimDecemberGift(tx, manualOrderItems, { expected: req.body.expectedPromotionGift === true })
       const created = await tx.order.create({
         data: {
           origin: 'ADMIN_MANUAL', userId, partnerId: effectivePartnerId, promoCodeId: promo.promoCode?.id || null,
@@ -1372,7 +1375,7 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
           deliveryCity: isSelfPickup ? null : String(req.body.deliveryCity || '').trim() || null,
           deliveryPickupPoint,
           deliveryPickupName: isSelfPickup ? null : String(req.body.deliveryPickupName || '').trim() || null,
-          items: { create: normalizedItems.map(item => ({ ...item, stockDeductedQuantity: 0, dosageStockDeducted: 0 })) }
+          items: { create: gift ? [...manualOrderItems, gift] : manualOrderItems }
         }
       })
       if (partnerBonusAmount > 0) await tx.partnerPayment.create({ data: {

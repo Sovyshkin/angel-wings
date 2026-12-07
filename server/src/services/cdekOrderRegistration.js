@@ -68,9 +68,11 @@ export function buildCdekOrderPayload(order, pickupPoint) {
     Number(order.total || 0) + Number(order.partnerBonusAmount || 0) + Number(order.userPointsUsed || 0)
   ) * 100))
   const baseTotal = units.reduce((sum, unit) => sum + unit.basePrice, 0)
+  // Rounding remainder belongs to the last paid unit, never to a free gift.
+  const lastPaidIndex = units.findLastIndex(unit => unit.basePrice > 0)
   let allocated = 0
   const items = units.map((unit, index) => {
-    const cents = index === units.length - 1
+    const cents = unit.basePrice <= 0 ? 0 : index === lastPaidIndex
       ? goodsCents - allocated
       : Math.floor(goodsCents * (baseTotal > 0 ? unit.basePrice / baseTotal : 0))
     allocated += cents

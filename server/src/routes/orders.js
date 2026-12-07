@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { claimDecemberGift } from '../services/decemberGift.js'
 import { PrismaClient } from '@prisma/client'
 import { authenticate, requireAdmin } from '../middleware/auth.js'
 import cdek from '../services/cdek.js'
@@ -930,6 +931,7 @@ router.post('/', authenticate, async (req, res, next) => {
 
       const totalDiscountAmount = promoDiscountAmount + partnerBonusUsed + userPointsUsed
       const finalOrderTotal = Math.round(Math.max(0, itemsSubtotal + sitePaidDeliveryPrice - totalDiscountAmount) * 100) / 100
+      const gift = await claimDecemberGift(tx, orderItems, { expected: req.body.expectedPromotionGift === true })
       const orderCreateData = {
         customerName,
         customerEmail: normalizedCustomerEmail,
@@ -957,7 +959,7 @@ router.post('/', authenticate, async (req, res, next) => {
         deliveryPickupPoint: isInternalMoscowCourier ? null : delivery?.pickup_point,
         deliveryPickupName: isInternalMoscowCourier ? (validatedCourierAddress || delivery?.address || shippingAddress || null) : delivery?.pickup_point_name,
         items: {
-          create: orderItems
+          create: gift ? [...orderItems, gift] : orderItems
         }
       }
 

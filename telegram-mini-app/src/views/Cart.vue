@@ -262,6 +262,7 @@
             </button>
           </div>
           
+          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
           <div class="cart-actions">
             <button class="btn-clear" @click="clearCartItems">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -280,6 +281,7 @@
             <span class="item-count">{{ cartStore.count }} новых товаров</span>
           </div>
           
+          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
           <div class="summary-items">
             <div v-if="isOrderAdditionMode" class="summary-row summary-row-muted">
               <span>Уже в заказе</span>
@@ -404,7 +406,7 @@
             </div>
             <div class="delivery-detail-row">
               <span>Вес посылки:</span>
-              <span>{{ (cartStore.totalWeight / 1000).toFixed(2) }} кг</span>
+              <span>{{ (checkoutShippingWeight / 1000).toFixed(2) }} кг</span>
             </div>
             <div class="delivery-detail-row">
               <span>Тариф:</span>
@@ -1021,6 +1023,8 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import CheckoutGift from '../components/CheckoutGift.vue'
+import { useCheckoutGift } from '../composables/useCheckoutGift'
 import { useRouter, useRoute } from 'vue-router'
 import { useCartStore } from '../store/cart'
 import { useProductStore } from '../store/products'
@@ -1042,6 +1046,11 @@ import {
 const router = useRouter()
 const route = useRoute()
 const cartStore = useCartStore()
+const { gift: checkoutGift, unavailable: checkoutGiftUnavailable, refreshGift } = useCheckoutGift(
+  computed(() => cartStore.items),
+  computed(() => !isOrderAdditionMode.value && !isOrderAdditionRequested.value && cartStore.total > 0)
+)
+const checkoutShippingWeight = computed(() => cartStore.totalWeight + (checkoutGift.value?.weight || 0))
 const productStore = useProductStore()
 const authStore = useAuthStore()
 const ENABLE_PVZ = true
@@ -1997,7 +2006,7 @@ async function onPickupSelect() {
   
   loadingDelivery.value = true
   try {
-    const safeWeight = Math.max(1, parseInt(cartStore.totalWeight) || 0)
+    const safeWeight = Math.max(1, parseInt(checkoutShippingWeight.value) || 0)
     const res = await deliveryApi.post('/calculate-by-tariff', {
       tariff_code: 136, // PVZ tariff
       from_code: 44,
@@ -2749,6 +2758,7 @@ async function placeOrder() {
     }
     
     const orderData = {
+      expectedPromotionGift: Boolean(checkoutGift.value),
       items: cartStore.items.map(item => ({
         productId: item.id,
         quantity: item.quantity,
@@ -2937,6 +2947,7 @@ async function placeOrder() {
       orderComplete.value = false
     }, 10000)
   } catch (e) {
+    refreshGift()
     const responseError = e.response?.data
     if (['customerName', 'customerPhone', 'customerEmail', 'shippingAddress'].includes(responseError?.field)) {
       serverFieldError.value = responseError.field
@@ -3084,7 +3095,7 @@ watch(
 )
 
 watch(
-  [() => cartStore.total, () => cartStore.totalWeight, () => promoDiscountPreview.value, () => userPointsToUse.value],
+  [() => cartStore.total, () => checkoutShippingWeight.value, () => promoDiscountPreview.value, () => userPointsToUse.value],
   ([nextTotal, nextWeight, nextDiscount, nextPoints], [previousTotal, previousWeight, previousDiscount, previousPoints]) => {
     if (
       nextTotal === previousTotal &&

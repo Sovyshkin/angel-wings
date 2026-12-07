@@ -23,6 +23,17 @@ const order = {
   items: [{ id: 1, productId: 17, dosage: null, quantity: 2, price: 450, product: { title: 'Товар', sku: 'SKU', weight: 20 } }]
 }
 
+test('gift keeps zero declared cost even when it is the last parcel item', () => {
+  const payload = buildCdekOrderPayload({ ...order, total: 899.99, items: [
+    ...order.items,
+    { id: 2, productId: 169, quantity: 1, price: 0, product: { title: 'Иглы для шприц-ручек', weight: 100 } }
+  ] })
+  const items = payload.items || payload.packages?.flatMap(pkg => pkg.items)
+  assert.equal(items.at(-1).cost, 0)
+  assert.equal(Math.round(items.reduce((sum, item) => sum + item.cost, 0) * 100), 89999)
+  assert.equal(items.at(-1).weight, 100)
+})
+
 test('CDEK payload uses stored order and allocates the exact paid goods amount', () => {
   const payload = buildCdekOrderPayload(order, { location: { city_code: 270, city: 'Новосибирск' } })
   assert.equal(payload.number, 'order-618')

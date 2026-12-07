@@ -139,7 +139,8 @@ export function buildOrderMessage(order) {
     const dosage = item?.dosage ? ` (${item.dosage})` : ''
     const qty = Number(item?.quantity || 0)
     const itemTotal = Number(item?.price || 0) * qty
-    lines.push(`• ${escapeHtml(title)}${escapeHtml(dosage)} — ${qty} шт, ${formatMoney(itemTotal)}`)
+    const giftLabel = item.productId === 169 && Number(item.price) === 0 ? ' (подарок)' : ''
+    lines.push(`• ${escapeHtml(title)}${escapeHtml(dosage)}${giftLabel} — ${qty} шт, ${formatMoney(itemTotal)}`)
   }
 
   return [

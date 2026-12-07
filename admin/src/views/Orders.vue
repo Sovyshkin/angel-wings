@@ -406,6 +406,8 @@
               <button type="button" class="edit-remove" :disabled="manualDraft.items.length === 1" :aria-label="`Удалить товар ${index + 1}`" @click="manualDraft.items.splice(index, 1)"><span aria-hidden="true">×</span><span class="edit-remove-text" aria-hidden="true">Удалить товар</span></button>
             </div>
             <button type="button" class="btn btn-secondary manual-add-item" :disabled="!manualProducts.length" @click="addManualItem">+ Добавить товар</button>
+            <p v-if="manualPromotionGift" class="edit-notice" role="status">Подарок к заказу: {{ manualPromotionGift.title }} · 1 упаковка (100 шт.) · 0 ₽. Добавится автоматически отдельной позицией, платные иглы сохранятся.</p>
+            <p v-else-if="manualGiftOffer?.state === 'active' && manualDraftSubtotal > 0" class="edit-notice">Подарочные иглы сейчас недоступны. Заказ будет создан без подарка.</p>
           </section>
 
           <section class="manual-order-section">
@@ -1007,6 +1009,27 @@ function normalizeItemPrice(item) {
 }
 
 const manualDraftSubtotal = computed(() => manualDraft.value.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (parseItemPrice(item.price) || 0), 0))
+const manualGiftOffer = ref(null)
+const manualPromotionGift = computed(() => {
+  const product = manualGiftOffer.value?.product
+  const needles = manualDraft.value.items.filter(item => Number(item.productId) === product?.id)
+  if (needles.some(item => parseItemPrice(item.price) === 0)) return null
+  const count = needles.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
+  return manualGiftOffer.value?.state === 'active' && manualDraftSubtotal.value > 0 && product?.stock > count ? product : null
+})
+watch(showManualOrder, (open, _previous, onCleanup) => {
+  if (!open) return
+  let disposed = false
+  const refresh = async () => {
+    try {
+      const { data } = await axios.get('/api/products/checkout-gift', { timeout: 10000 })
+      if (!disposed) manualGiftOffer.value = data
+    } catch { if (!disposed) manualGiftOffer.value = null }
+  }
+  refresh()
+  const timer = setInterval(refresh, 60000)
+  onCleanup(() => { disposed = true; clearInterval(timer); manualGiftOffer.value = null })
+})
 const manualPromoKey = computed(() => JSON.stringify([String(manualDraft.value.promoCode || '').trim().toUpperCase(), manualDraft.value.userId, manualDraft.value.partnerId || null, Math.round(manualDraftSubtotal.value * 100), Number(manualDraft.value.userPointsUsed || 0)]))
 const manualAppliedPromo = computed(() => manualPromoPreview.value?.key === manualPromoKey.value ? manualPromoPreview.value : null)
 const manualPartnerPointsMax = computed(() => {
@@ -1273,6 +1296,7 @@ function manualCdekCurrentQuoteKey() {
   return JSON.stringify({
     city: manualSelectedCity.value?.code,
     point: manualSelectedPoint.value?.code,
+    giftWeight: manualPromotionGift.value?.weight || 0,
     items: manualDraft.value.items.map(item => [item.productId, item.quantity, item.price])
   })
 }
@@ -1308,7 +1332,7 @@ async function calculateManualCdekPrice() {
         country: manualSelectedCity.value.country || manualSelectedCity.value.country_name || '',
         country_code: manualSelectedCity.value.country_code || manualSelectedCity.value.countryCode || ''
       },
-      weight: Math.max(1, Math.round(weight)),
+      weight: Math.max(1, Math.round(weight + (manualPromotionGift.value?.weight || 0))),
       declared_value: Math.max(0, subtotal)
     })
     if (requestId !== manualQuoteRequestId || quoteKey !== manualCdekCurrentQuoteKey()) return false
@@ -1473,7 +1497,7 @@ async function createManualOrder() {
   }
   manualSaving.value = true
   try {
-    const payload = { ...manualDraft.value, deliveryMode: manualDeliveryMode.value, items: manualDraft.value.items.map(({ productId, dosage, quantity, price }) => ({ productId, dosage, quantity, price: parseItemPrice(price) })) }
+    const payload = { ...manualDraft.value, expectedPromotionGift: Boolean(manualPromotionGift.value), deliveryMode: manualDeliveryMode.value, items: manualDraft.value.items.map(({ productId, dosage, quantity, price }) => ({ productId, dosage, quantity, price: parseItemPrice(price) })) }
     delete payload.partnerId
     if (manualDraft.value.partnerId) payload.partnerId = Number(manualDraft.value.partnerId)
     await axios.post(`${API_URL}/orders`, payload)
@@ -1482,6 +1506,7 @@ async function createManualOrder() {
     else await fetchOrders()
   } catch (error) {
     manualError.value = error.response?.data?.error || 'Не удалось создать заказ'
+    if (error.response?.status === 409 && manualError.value.includes('Подарок')) manualGiftOffer.value = null
   } finally {
     manualSaving.value = false
   }

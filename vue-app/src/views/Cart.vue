@@ -466,7 +466,8 @@
           </div>
           
           </TransitionGroup>
-          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.</span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
+          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
+          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.<template v-if="checkoutGift"> + подарок</template></span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
           <div class="cart-actions">
             <button class="btn-clear" @click="clearCartItems">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -778,7 +779,7 @@
             </div>
             <div class="delivery-detail-row">
               <span>Вес посылки:</span>
-              <span>{{ (cartStore.totalWeight / 1000).toFixed(2) }} кг</span>
+              <span>{{ (checkoutShippingWeight / 1000).toFixed(2) }} кг</span>
             </div>
             <div class="delivery-detail-row">
               <span>Тариф:</span>
@@ -961,6 +962,7 @@
               </label>
             </div></div></div></template>
         <template #summary>
+          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
           <div class="cart__summary-financial">
 
           <div class="summary-items">
@@ -1546,7 +1548,7 @@
             </div>
             <div class="delivery-detail-row">
               <span>Вес посылки:</span>
-              <span>{{ (cartStore.totalWeight / 1000).toFixed(2) }} кг</span>
+              <span>{{ (checkoutShippingWeight / 1000).toFixed(2) }} кг</span>
             </div>
             <div class="delivery-detail-row">
               <span>Тариф:</span>
@@ -1897,6 +1899,8 @@
 
 <script setup>
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
+import CheckoutGift from '../components/checkout/CheckoutGift.vue'
+import { useCheckoutGift } from '../composables/useCheckoutGift'
 import { onBeforeRouteLeave, useRouter, useRoute } from 'vue-router'
 import { useCartStore } from '../store/cart'
 import { createCheckoutPreviewCart } from '../store/checkoutPreview'
@@ -1937,6 +1941,11 @@ useStickyCartColumn(cartColumnRef)
 let pickupSnapshot = null
 let checkoutReturnScroll = 0
 const cartStore = isCheckoutPreview ? createCheckoutPreviewCart() : useCartStore()
+const { gift: checkoutGift, unavailable: checkoutGiftUnavailable, refreshGift } = useCheckoutGift(
+  computed(() => cartStore.items),
+  computed(() => !isCheckoutPreview && !isOrderAdditionMode.value && !isOrderAdditionRequested.value && cartStore.total > 0)
+)
+const checkoutShippingWeight = computed(() => cartStore.totalWeight + (checkoutGift.value?.weight || 0))
 const productStore = useProductStore()
 const authStore = useAuthStore()
 const recommendedProducts = ref([])
@@ -3379,7 +3388,7 @@ async function onPickupSelect() {
   const selectionStillCurrent = () => deliveryType.value === 'pvz' && selectedPickupPoint.value?.code === selectedCode && foundCityCode.value === selectedCityCode
   loadingDelivery.value = true
   try {
-    const safeWeight = Math.max(1, parseInt(cartStore.totalWeight) || 0)
+    const safeWeight = Math.max(1, parseInt(checkoutShippingWeight.value) || 0)
     const res = await deliveryApi.post('/calculate-by-tariff', {
       tariff_code: 136, // PVZ tariff
       from_code: 44,
@@ -4146,6 +4155,7 @@ async function placeOrder() {
     }
     
     const orderData = {
+      expectedPromotionGift: Boolean(checkoutGift.value),
       items: cartStore.items.map(item => ({
         productId: item.id,
         quantity: item.quantity,
@@ -4314,6 +4324,7 @@ async function placeOrder() {
       orderComplete.value = false
     }, 10000)
   } catch (e) {
+    refreshGift()
     const responseError = e.response?.data
     if (['customerName', 'customerPhone', 'customerEmail', 'shippingAddress'].includes(responseError?.field)) {
       serverFieldError.value = responseError.field
@@ -4459,7 +4470,7 @@ const wizardCartErrors = computed(() => {
   })
 })
 const wizardCartValid = computed(() => !wizardCartErrors.value.length)
-const wizardCurrentQuoteKey = computed(() => JSON.stringify([selectedPickupPoint.value?.code,foundCityCode.value,cartStore.total,cartStore.totalWeight,promoDiscountPreview.value,userPointsToUse.value]))
+const wizardCurrentQuoteKey = computed(() => JSON.stringify([selectedPickupPoint.value?.code,foundCityCode.value,cartStore.total,checkoutShippingWeight.value,promoDiscountPreview.value,userPointsToUse.value]))
 const wizardDeliveryReady = computed(() => {
   if (!isDeliverySelected.value || loadingDelivery.value || validatingCourierAddress.value) return false
   if (deliveryType.value === 'pvz') return deliveryPrice.value > 0 && wizardDeliveryQuote.value === wizardCurrentQuoteKey.value
@@ -4805,7 +4816,7 @@ watch(
 )
 
 watch(
-  [() => cartStore.total, () => cartStore.totalWeight, () => promoDiscountPreview.value, () => userPointsToUse.value],
+  [() => cartStore.total, () => checkoutShippingWeight.value, () => promoDiscountPreview.value, () => userPointsToUse.value],
   ([nextTotal, nextWeight, nextDiscount, nextPoints], [previousTotal, previousWeight, previousDiscount, previousPoints]) => {
     if (
       nextTotal === previousTotal &&
