@@ -1,6 +1,6 @@
 export const DECEMBER_GIFT = Object.freeze({
   productId: 169,
-  startsAt: '2026-12-09T21:00:00.000Z', // 10 December, 00:00 Moscow
+  startsAt: '2026-12-06T21:00:00.000Z', // 7 December, 00:00 Moscow
   endsAt: '2026-12-31T21:00:00.000Z' // 1 January, 00:00 Moscow (exclusive)
 })
 

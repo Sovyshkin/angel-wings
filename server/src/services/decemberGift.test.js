@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DECEMBER_GIFT, giftCampaignState, getDecemberGiftOffer, claimDecemberGift } from './decemberGift.js'
 
-const activeDate = '2026-12-10T00:00:00+03:00'
+const activeDate = '2026-12-07T00:00:00+03:00'
 const goods = [{ productId: 1, price: 1000, quantity: 1 }]
 function fixture(stock = 5, extra = {}) {
   const product = { id: 169, title: 'Иглы для шприц-ручек', stock, weight: 100, image: '/needles.webp', active: true, specs: '{}', ...extra }
@@ -17,7 +17,7 @@ function fixture(stock = 5, extra = {}) {
 }
 
 test('campaign starts and ends inclusively by Moscow dates, independent of server timezone', () => {
-  assert.equal(giftCampaignState('2026-12-09T20:59:59.999Z'), 'scheduled')
+  assert.equal(giftCampaignState('2026-12-06T20:59:59.999Z'), 'scheduled')
   assert.equal(giftCampaignState(DECEMBER_GIFT.startsAt), 'active')
   assert.equal(giftCampaignState('2026-12-31T20:59:59.999Z'), 'active')
   assert.equal(giftCampaignState(DECEMBER_GIFT.endsAt), 'ended')
@@ -31,7 +31,7 @@ test('offer is public, costs zero, carries shipping weight and does not reserve 
   assert.equal(offer.product.quantity, 1)
   assert.equal(offer.product.weight, 100)
   assert.equal(db.stock(), 5)
-  assert.equal((await getDecemberGiftOffer(db, '2026-12-09')).product, null)
+  assert.equal((await getDecemberGiftOffer(db, '2026-12-06')).product, null)
 })
 
 test('one gift is reserved, cannot stand alone, or duplicate an existing gift', async () => {

@@ -32,7 +32,7 @@ test('gift checkout and manual orders preserve totals, stock, idempotency and ca
   app.use((err, _req, res, _next) => res.status(err.status || 500).json({ error: err.message }))
   const server = await new Promise(resolve => { const s = app.listen(0, '127.0.0.1', () => resolve(s)) })
   const RealDate = globalThis.Date
-  let now = Date.parse('2026-12-10T09:00:00Z')
+  let now = Date.parse('2026-12-07T09:00:00Z')
   globalThis.Date = class extends RealDate {
     constructor(...args) { super(...(args.length ? args : [now])) }
     static now() { return now }
