@@ -386,7 +386,7 @@
             </div>
             <div class="edit-grid manual-customer-fields">
               <label>Имя<input v-model.trim="manualDraft.customerName" class="input" required placeholder="Имя получателя"></label>
-              <label>Email<input v-model.trim="manualDraft.customerEmail" class="input" type="email" required placeholder="email@example.com"></label>
+              <label>Email (необязательно)<input v-model.trim="manualDraft.customerEmail" class="input" type="text" inputmode="email" placeholder="email@example.com"></label>
               <label>Телефон<input v-model.trim="manualDraft.customerPhone" class="input" type="tel" required placeholder="+7 999 999-99-99"></label>
             </div>
           </section>

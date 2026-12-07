@@ -347,6 +347,18 @@ test('manual order promo discounts once and credits the partner, but never grant
     await db.partnerPayment.create({ data: { partnerId: spendingPartner.id, type: 'ADMIN_CREDIT', status: 'ADMIN_CREDITED', amount: 1200 } })
     await db.partnerPayment.create({ data: { partnerId: spendingPartner.id, type: 'PAYOUT', status: 'PAYOUT_REQUESTED', amount: 200 } })
     assert.equal((await (await customerDetails(spendingUser.id)).json()).partnerAvailableBalance, 1000)
+    // Only manual creation accepts empty or arbitrary email text.
+    const emailTestProduct = await db.product.create({ data: { title: 'Email test', slug: 'manual-email-test', description: '', price: 1000, stock: 20 } })
+    for (const customerEmail of ['', 'без почты', 'x'.repeat(600)]) {
+      const response = await request(admin, '', {
+        customerName: 'Клиент без почты', customerPhone: '+79990000009', customerEmail,
+        items: [{ productId: emailTestProduct.id, quantity: 1, price: 1000 }],
+        paymentStatus: 'PENDING', paymentType: 'bank_transfer'
+      })
+      assert.equal(response.status, 201, await response.clone().text())
+      const { order } = await response.json()
+      assert.equal(order.customerEmail, customerEmail)
+    }
     const spendPayload = { userId: spendingUser.id, customerName: spendingUser.name, customerEmail: spendingUser.email, customerPhone: '+79990000008', items: [{ productId: product.id, quantity: 1, price: 1000 }], paymentStatus: 'PENDING', paymentType: 'bank_transfer', partnerBonusAmount: 250.5, userPointsUsed: 50 }
     const spendResponse = await request(admin, '', spendPayload)
     const spendBody = await spendResponse.json()
