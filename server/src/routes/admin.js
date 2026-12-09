@@ -1920,11 +1920,10 @@ router.put('/orders/:id', authenticate, requireAdmin, async (req, res, next) => 
       if (req.body[field] === undefined) continue
       if (req.body[field] !== null && typeof req.body[field] !== 'string') return res.status(400).json({ error: `Некорректное поле ${field}` })
       const value = String(req.body[field] || '').trim()
-      if (value.length > (field === 'notes' ? 4000 : 500)) return res.status(400).json({ error: `Поле ${field} слишком длинное` })
-      if (['customerName', 'customerEmail', 'customerPhone'].includes(field) && !value) return res.status(400).json({ error: `Поле ${field} обязательно` })
+      if (field !== 'customerEmail' && value.length > (field === 'notes' ? 4000 : 500)) return res.status(400).json({ error: `Поле ${field} слишком длинное` })
+      if (['customerName', 'customerPhone'].includes(field) && !value) return res.status(400).json({ error: `Поле ${field} обязательно` })
       data[field] = value || (['customerName', 'customerEmail', 'customerPhone'].includes(field) ? value : null)
     }
-    if (data.customerEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.customerEmail)) return res.status(400).json({ error: 'Некорректный email' })
     if (req.body.cdekOrderUuid !== undefined) {
       if (req.body.cdekOrderUuid !== null && typeof req.body.cdekOrderUuid !== 'string') return res.status(400).json({ error: 'Некорректный UUID СДЭК' })
       data.cdekOrderUuid = req.body.cdekOrderUuid || null
@@ -1953,6 +1952,14 @@ router.put('/orders/:id', authenticate, requireAdmin, async (req, res, next) => 
     const order = await prisma.$transaction(async tx => {
       const previous = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } })
       if (!previous) throw Object.assign(new Error('Заказ не найден'), { status: 404 })
+      // Use the persisted origin; the request cannot turn a website order into
+      // a manual order to bypass its email requirements.
+      if (previous.origin !== 'ADMIN_MANUAL' && data.customerEmail !== undefined) {
+        if (!data.customerEmail) throw Object.assign(new Error('Поле customerEmail обязательно'), { status: 400 })
+        if (data.customerEmail.length > 500 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.customerEmail)) {
+          throw Object.assign(new Error('Некорректный email'), { status: 400 })
+        }
+      }
       if (req.body.paymentType !== undefined) {
         if (previous.origin !== 'ADMIN_MANUAL') throw Object.assign(new Error('Способ оплаты можно менять только у ручного заказа'), { status: 400 })
         const paymentType = String(req.body.paymentType || '').trim().toLowerCase()

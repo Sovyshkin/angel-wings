@@ -254,6 +254,24 @@ test('only an admin can edit a paid order; bank amount stays fixed, stock and au
     const afterLegacy = await db.product.findUnique({ where: { id: legacy.id } })
     assert.equal(afterLegacy.stock, 4)
     assert.deepEqual(JSON.parse(afterLegacy.specs).dosages.map(item => item.quantity), [5, 4])
+    const manualEmailOrder = await db.order.create({ data: {
+      origin: 'ADMIN_MANUAL', customerName: 'Без почты', customerEmail: '', customerPhone: '+79990000001',
+      total: 1000, items: { create: [{ productId: first.id, quantity: 1, price: 1000 }] }
+    } })
+    const editEmail = (id, customerEmail, extra = {}) => fetch(`http://127.0.0.1:${server.address().port}/api/admin/orders/${id}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${jwt.sign({ userId: admin.id, purpose: 'session' }, process.env.JWT_SECRET)}` },
+      body: JSON.stringify({ customerEmail, ...extra })
+    })
+    for (const customerEmail of ['', 'без почты', 'x'.repeat(600)]) {
+      const response = await editEmail(manualEmailOrder.id, customerEmail)
+      assert.equal(response.status, 200, await response.clone().text())
+      assert.equal((await response.json()).order.customerEmail, customerEmail)
+    }
+    // Existing site orders keep their validation, even if a caller spoofs origin.
+    for (const customerEmail of ['', 'без почты', 'x'.repeat(600)]) {
+      const response = await editEmail(order.id, customerEmail, { origin: 'ADMIN_MANUAL' })
+      assert.equal(response.status, 400, await response.text())
+    }
   } finally {
     await db.$disconnect()
     await new Promise(resolve => server.close(resolve))

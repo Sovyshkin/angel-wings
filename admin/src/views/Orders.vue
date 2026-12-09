@@ -557,7 +557,7 @@
           <div class="edit-section-title">Клиент и доставка</div>
           <div class="edit-grid">
             <label>Имя<input v-model.trim="orderDraft.customerName" class="input" required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
-            <label>Email<input v-model.trim="orderDraft.customerEmail" class="input" type="email" required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
+            <label>{{ selectedOrder.origin === 'ADMIN_MANUAL' ? 'Email (необязательно)' : 'Email' }}<input v-model.trim="orderDraft.customerEmail" class="input" :type="selectedOrder.origin === 'ADMIN_MANUAL' ? 'text' : 'email'" inputmode="email" :required="selectedOrder.origin !== 'ADMIN_MANUAL'" :maxlength="selectedOrder.origin === 'ADMIN_MANUAL' ? undefined : 500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>Телефон<input v-model.trim="orderDraft.customerPhone" class="input" type="tel" required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>Город<input v-model.trim="orderDraft.deliveryCity" class="input" maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>Тариф доставки<input v-model.trim="orderDraft.deliveryTariffName" class="input" maxlength="500" :disabled="!canEditOrderAmount"></label>
