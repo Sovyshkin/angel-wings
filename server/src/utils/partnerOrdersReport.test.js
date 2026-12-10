@@ -68,7 +68,7 @@ test('paid order charges are allocated to products to the kopeck, while order to
   assert.equal(lines.reduce((sum, line) => sum + Math.round(line.profit * 100), 0), Math.round((amounts.balance - 45 - 60) * 100))
 })
 
-test('delivery and unpaid adjustments are spread proportionally without changing source order amounts', () => {
+test('final total including admin adjustments is spread proportionally without changing source order amounts', () => {
   const order = {
     total: 350, unbilledAdjustment: 50, paymentStatus: 'PAID', discountAmount: 30,
     commission: { amount: 32, percentage: 10 },
@@ -77,7 +77,7 @@ test('delivery and unpaid adjustments are spread proportionally without changing
   const amounts = getOrderReportAmounts(order)
   const lines = allocateOrderFinancials(order, amounts)
   assert.deepEqual(lines.map(line => line.net), [90, 180])
-  assert.deepEqual(lines.map(line => line.paid), [100, 200])
+  assert.deepEqual(lines.map(line => line.paid), [116.67, 233.33])
   assert.equal(lines.reduce((sum, line) => sum + Math.round(line.commission * 100), 0), 3200)
   assert.equal(lines.reduce((sum, line) => sum + Math.round(line.tax * 100), 0), Math.round(amounts.tax * 100))
   assert.equal(lines.reduce((sum, line) => sum + Math.round(line.acquiring * 100), 0), Math.round(amounts.acquiring * 100))
@@ -100,9 +100,23 @@ test('financial columns include only paid orders and label estimated acquiring',
   assert.equal(actual.acquiring, 125.43)
   assert.equal(actual.acquiringSource, 'Фактическая сумма')
   const editedPaid = getOrderReportAmounts({ total: 15000, paymentAmount: 10000, unbilledAdjustment: 5000, paymentStatus: 'PAID', paymentType: 'card' })
-  assert.equal(editedPaid.revenue, 10000)
-  assert.equal(editedPaid.tax, 1141.2)
+  assert.equal(editedPaid.revenue, 15000)
+  assert.equal(editedPaid.tax, 1711.8)
   assert.equal(editedPaid.acquiring, 250)
+})
+
+test('edited existing rows receive turnover at current prices; gifts receive zero', () => {
+  const order = {
+    total: 60000, paymentAmount: 100000, unbilledAdjustment: -40000,
+    paymentStatus: 'PAID', paymentType: 'card',
+    items: [{ price: 60000, quantity: 1, adminUnbilled: true }, { price: 0, quantity: 1 }]
+  }
+  const amounts = getOrderReportAmounts(order)
+  assert.equal(amounts.revenue, 60000)
+  assert.deepEqual(allocateOrderFinancials(order, amounts).map(line => line.paid), [60000, 0])
+  const gifted = { ...order, total: 0, unbilledAdjustment: -100000, items: [{ price: 0, quantity: 1, adminUnbilled: true }] }
+  assert.equal(getOrderReportAmounts(gifted).revenue, 0)
+  assert.equal(allocateOrderFinancials(gifted, getOrderReportAmounts(gifted))[0].paid, 0)
 })
 
 test('manual product after bank payment is included without acquiring on its external amount', () => {

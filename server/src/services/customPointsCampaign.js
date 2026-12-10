@@ -70,7 +70,7 @@ export async function previewCampaign(db, settings, now = new Date()) {
   const [users, orders, priorClaims] = await Promise.all([
     db.user.findMany({ where: { role: { in: settings.roles }, ...(targetIds ? { id: { in: targetIds } } : {}) }, orderBy: { id: 'asc' }, select: { id: true, name: true, role: true, email: true, emailVerified: true, marketingConsentAt: true, marketingUnsubscribedAt: true, telegramId: true } }),
     db.order.findMany({ where: { createdAt: { gte: since, lte: now }, paymentStatus: 'PAID', status: { notIn: ['CANCELLED', 'RETURNED'] } }, select: { id: true, userId: true, customerEmail: true } }),
-    settings.excludeClaimedAnyCampaign ? db.pointCampaignOffer.findMany({ where: { claimedAt: { not: null } }, select: { userId: true } }) : Promise.resolve([])
+    settings.excludeClaimedAnyCampaign ? db.pointCampaignOffer.findMany({ where: { claimedAt: { not: null }, NOT: { campaignKey: { startsWith: 'manual-credit-' } } }, select: { userId: true } }) : Promise.resolve([])
   ])
   const priorClaimedIds = new Set(priorClaims.map(offer => offer.userId))
   const byUser = new Map(), byEmail = new Map()

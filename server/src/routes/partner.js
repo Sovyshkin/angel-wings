@@ -1033,7 +1033,7 @@ router.get(['/orders-export/all', '/orders-export/all-orders'], authenticate, re
         commissionPercentage: order.commission?.percentage ?? null,
         items: allocateOrderFinancials(order, amounts).map(line => ({
           productTitle: line.item.product?.title || `Товар #${line.item.productId}`,
-          title: `${line.item.product?.title || `Товар #${line.item.productId}`}${line.item.dosage ? `, ${line.item.dosage}` : ''}${line.item.adminUnbilled ? ' (в админке, без изменения оплаты)' : ''}`,
+          title: `${line.item.product?.title || `Товар #${line.item.productId}`}${line.item.dosage ? `, ${line.item.dosage}` : ''}${line.item.adminUnbilled ? ' (изменено администратором)' : ''}`,
           sku: line.item.product?.sku || '',
           quantity: line.item.quantity,
           price: Number(line.item.price || 0),
@@ -1260,7 +1260,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           commission: amounts.revenue ? Number(order.commission?.amount || 0) : 0,
           commissionPercentage: order.commission?.percentage ?? null,
           items: allocateReportItems(order).map(line => ({
-            title: `${line.item.product?.title || `Товар #${line.item.productId}`}${line.item.dosage ? `, ${line.item.dosage}` : ''}${line.item.adminUnbilled ? ' (в админке, без изменения оплаты)' : ''}`,
+            title: `${line.item.product?.title || `Товар #${line.item.productId}`}${line.item.dosage ? `, ${line.item.dosage}` : ''}${line.item.adminUnbilled ? ' (изменено администратором)' : ''}`,
             quantity: line.item.quantity,
             price: Number(line.item.price || 0),
             gross: line.gross,
@@ -1367,7 +1367,7 @@ router.get('/:id/orders-export', authenticate, requireAdmin, async (req, res, ne
           unitCost: line?.unitCost ?? null,
           itemCost: line?.cost ?? null,
           productCost: orderValue(getOrderProductCost(order)),
-          composition: item ? `${item.product?.title || `Товар #${item.productId}`}${item.dosage ? `, ${item.dosage}` : ''} × ${item.quantity}${item.adminUnbilled ? ' (в админке, без изменения оплаты)' : ''}` : '—',
+          composition: item ? `${item.product?.title || `Товар #${item.productId}`}${item.dosage ? `, ${item.dosage}` : ''} × ${item.quantity}${item.adminUnbilled ? ' (изменено администратором)' : ''}` : '—',
           itemNet: line?.net ?? null,
           paid: positionAmounts.paid,
           balance: positionAmounts.balance,

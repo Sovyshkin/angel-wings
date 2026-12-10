@@ -103,6 +103,7 @@
             <input id="credit-amount" v-model="creditForm.amount" type="number" min="1" max="1000000" step="1" required placeholder="Например, 1000">
             <label :for="'credit-message'">Комментарий для пользователя</label>
             <textarea id="credit-message" v-model="creditForm.message" maxlength="500" rows="2" required placeholder="Причина начисления"></textarea>
+            <PointValidityField v-model="creditForm.validityDays"/>
             <button type="submit" class="points-button points-button--primary" :disabled="!!pointsBusy">{{ pointsBusy === 'credit' ? 'Начисляем…' : 'Начислить баллы' }}</button>
           </form>
 
@@ -226,6 +227,7 @@
 </template>
 
 <script setup>
+import PointValidityField from '../components/PointValidityField.vue'
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
@@ -238,7 +240,7 @@ const loading = ref(true)
 const user = ref(null)
 const stats = ref({})
 const roleNames = ref({})
-const creditForm = ref({ amount: '', message: '' })
+const creditForm = ref({ amount: '', message: '', validityDays: null })
 const debitForm = ref({ amount: '', message: '' })
 const pointsBusy = ref('')
 const pointsError = ref('')
@@ -310,7 +312,7 @@ function pointTypeLabel(type) {
     CONSULTATION_REWARD: 'Награда за консультацию',
     ORDER_SPEND: 'Оплата заказа',
     ORDER_REFUND: 'Возврат по заказу',
-    CAMPAIGN_EXPIRE: 'Сгорание подарочных баллов'
+    CAMPAIGN_EXPIRE: 'Сгорание баллов'
   }[type] || 'Операция с баллами'
 }
 
@@ -353,7 +355,7 @@ async function submitPoints(action) {
   pointsBusy.value = action
   try {
     const url = action === 'credit' ? '/api/admin/points/credit' : `/api/admin/points/users/${user.value.id}/debit`
-    const payload = action === 'credit' ? { scope: 'user', userId: user.value.id, amount, message } : { amount, message }
+    const payload = action === 'credit' ? { scope: 'user', userId: user.value.id, amount, message, validityDays: form.validityDays } : { amount, message }
     const { data } = await axios.post(url, payload)
     user.value.pointsBalance = data.balance
     form.amount = ''

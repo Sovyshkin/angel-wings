@@ -15,15 +15,22 @@
           <div class="gift-grid">
             <label class="gift-wide">Название кампании<input v-model.trim="form.title" class="input" maxlength="120" placeholder="Например: подарок после первой покупки"></label>
             <label>Баллов каждому<input v-model.number="form.amount" class="input" type="number" min="1" max="100000"></label>
-            <label>Баллы действуют после получения, дней<input v-model.number="form.validityDays" class="input" type="number" min="1" max="365"></label>
             <label>Период покупок, дней<input v-model.number="form.lookbackDays" class="input" type="number" min="1" max="365"></label>
             <label>Не менее оплаченных заказов<input v-model.number="form.minPaidOrders" class="input" type="number" min="0" max="100"></label>
             <label>Не более оплаченных заказов<input v-model.number="form.maxPaidOrders" class="input" type="number" min="0" max="100"></label>
             <div class="gift-wide gift-recipients"><label for="gift-target-ids">Только выбранные пользователи (необязательно)</label><div class="gift-recipient-control"><input id="gift-target-ids" v-model.trim="form.targetUserIds" class="input" placeholder="Например: 14, 474, 686" inputmode="numeric"><button class="btn btn-secondary" type="button" @click="openUserPicker">Выбрать из списка</button></div><small>Можно указать ID вручную или найти пользователей по имени, email, телефону и ID. Если список заполнен, остальные аккаунты не попадут в аудиторию.</small></div>
-            <label class="gift-wide">Получить до (необязательно)<input v-model="form.claimUntil" class="input" type="datetime-local"><small>После этой даты кнопка получения перестанет начислять баллы.</small></label>
           </div>
           <div class="gift-checks"><span>Кому показать предложение</span><label><input v-model="form.roles" type="checkbox" value="USER"> Обычные пользователи</label><label><input v-model="form.roles" type="checkbox" value="PARTNER"> Партнёры</label><label><input v-model="form.excludeClaimedAnyCampaign" type="checkbox"> Исключить тех, кто уже получал баллы по другим акциям</label></div>
           <p class="gift-hint">Учитываются только оплаченные заказы за выбранный период. Отменённые и возвращённые исключены; заказы без userId сопоставляются по email.</p>
+        </fieldset>
+
+        <fieldset class="gift-panel" :disabled="busy || locked">
+          <legend>Срок получения и сгорание</legend>
+          <div class="gift-grid">
+            <label>Получить баллы до (МСК)<input v-model="form.claimUntil" class="input" type="datetime-local"><small>До этой даты можно нажать «Получить». Пустое поле — без ограничения срока получения.</small></label>
+            <label>Сгорают через, дней<input v-model.number="form.validityDays" class="input" type="number" min="1" max="365" step="1" required><small>Срок отсчитывается отдельно для каждого пользователя с момента получения. Сгорает только неиспользованный остаток.</small></label>
+          </div>
+          <p class="gift-hint">Срок получения не обнуляет уже полученные баллы. После подготовки кампании эти настройки фиксируются.</p>
         </fieldset>
 
         <fieldset class="gift-panel" :disabled="busy || locked">
@@ -81,6 +88,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
+import { pointsDateToInput, pointsDateFromInput } from '../utils/pointsDates'
 
 const defaults = () => ({ title: 'Подарок Angel Wings', amount: 4000, lookbackDays: 45, minPaidOrders: 0, maxPaidOrders: 1, targetUserIds: '', excludeClaimedAnyCampaign: false, roles: ['USER', 'PARTNER'], emailEnabled: true, telegramEnabled: true, siteEnabled: true, requireEmailConsent: false, respectTelegramUnsubscribe: true, validityDays: 30, claimUntil: '', imageUrl: '', emailSubject: 'Вам доступны {{points}} баллов Angel Wings', emailBody: 'Здравствуйте, {{name}}!\n\nВам доступны {{points}} баллов. Войдите в аккаунт и нажмите «Получить».\n\n{{claim_url}}', telegramBody: '🎁 Вам доступны {{points}} баллов Angel Wings! Нажмите «Получить» в мини-приложении.', claimTitle: 'Ваши баллы ждут вас', claimBody: 'Нажмите «Получить», чтобы баллы появились на балансе.', buttonText: 'Получить {{points}} баллов' })
 const form = ref(defaults())
@@ -119,8 +127,8 @@ const formatDate = value => value ? new Date(value).toLocaleString('ru-RU') : '�
 const statusLabel = value => ({ DRAFT: 'Черновик', PREPARED: 'Подготовлена', SENDING: 'Отправляется', PAUSED: 'Пауза', FINISHED: 'Завершена', LEGACY: 'Историческая' })[value] || value
 const formatStatuses = statuses => Object.entries(statuses || {}).map(([key, value]) => `${({ PENDING: 'ожидает', SENDING: 'в работе', SENT: 'отправлено', SKIPPED: 'пропущено', FAILED: 'ошибки' })[key] || key}: ${value}`).join(' · ') || '—'
 const sample = value => String(value || '').replace(/\{\{\s*(name|points|claim_url)\s*\}\}/gi, (_, key) => ({ name: 'Анна', points: formatNumber(form.value.amount), claim_url: 'https://angel-wings.ru/?claim=…' })[key.toLowerCase()])
-const payload = () => ({ ...form.value, claimUntil: form.value.claimUntil ? new Date(form.value.claimUntil).toISOString() : '' })
-const fromSettings = settings => ({ ...settings, claimUntil: settings.claimUntil ? new Date(new Date(settings.claimUntil).getTime() - new Date(settings.claimUntil).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '' })
+const payload = () => ({ ...form.value, claimUntil: pointsDateFromInput(form.value.claimUntil) })
+const fromSettings = settings => ({ ...settings, claimUntil: pointsDateToInput(settings.claimUntil) })
 
 watch(form, () => { preview.value = null }, { deep: true })
 watch(pickerQuery, () => {

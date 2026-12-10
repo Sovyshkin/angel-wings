@@ -3,14 +3,14 @@
     <template v-for="zone in zones" :key="zone.id">
       <span class="home-scene-glow" :class="`home-scene-glow--${zone.side}`" :style="{ top: `${zone.top}px` }"></span>
       <img v-for="item in zone.items" :key="item.id" class="home-scene" :class="item.classes" :style="item.style"
-        :src="`/home-scene/${item.asset}.webp`" alt="" loading="lazy" decoding="async">
+        :src="`/home-scene/${item.asset}.webp`" v-bind="backgroundAssetDimensions('home-scene', item.asset)" alt="" loading="lazy" decoding="async">
     </template>
   </div>
 </template>
 
 <script setup>
 import { computed } from 'vue'
-import { backgroundAssetWidth } from '../config/backgroundAssetSizes'
+import { backgroundAssetWidth, backgroundAssetDimensions } from '../config/backgroundAssetSizes'
 const props = defineProps({ height: { type: Number, default: 0 } })
 const sceneArrangements = [
   ['wave-01-horizontal', 'wave-03-flow-up', 'molecule-01-diagonal', 'molecule-05-cluster', 'molecule-03-chain', 'molecule-06-ring'],

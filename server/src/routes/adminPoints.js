@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { PrismaClient } from '@prisma/client'
 import { authenticate, requireAdmin } from '../middleware/auth.js'
+import { normalizePointValidityDays } from '../utils/pointValidity.js'
 import {
   createPointBatchId,
   creditUserPoints,
@@ -342,7 +343,9 @@ router.post('/credit', authenticate, requireAdmin, async (req, res, next) => {
     const scope = String(req.body?.scope || 'user').trim().toLowerCase()
     const amount = normalizePointAmount(req.body?.amount)
     const message = normalizePointMessage(req.body?.message)
-    const batchId = createPointBatchId()
+    const batchId = `manual-credit-${createPointBatchId()}`
+    const validityDays = normalizePointValidityDays(req.body?.validityDays)
+    const expiresAt = validityDays === null ? null : new Date(Date.now() + validityDays * 86400000)
 
     if (amount <= 0) {
       return res.status(400).json({ error: 'Укажите положительное количество баллов' })
@@ -371,7 +374,8 @@ router.post('/credit', authenticate, requireAdmin, async (req, res, next) => {
             amount,
             message,
             createdById: req.user.id,
-            batchId
+            batchId,
+            expiresAt
           })
         }
 
@@ -382,7 +386,8 @@ router.post('/credit', authenticate, requireAdmin, async (req, res, next) => {
         message: `Баллы начислены пользователям: ${result.count}`,
         creditedUsers: result.count,
         amount,
-        batchId
+        batchId,
+        expiresAt
       })
     }
 
@@ -405,7 +410,8 @@ router.post('/credit', authenticate, requireAdmin, async (req, res, next) => {
       amount,
       message,
       createdById: req.user.id,
-      batchId
+      batchId,
+      expiresAt
     }))
 
     res.json({
@@ -413,7 +419,8 @@ router.post('/credit', authenticate, requireAdmin, async (req, res, next) => {
       creditedUsers: 1,
       amount,
       balance: user.pointsBalance,
-      batchId
+      batchId,
+      expiresAt
     })
   } catch (error) {
     next(error)

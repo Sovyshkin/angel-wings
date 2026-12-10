@@ -11,7 +11,7 @@
       <p v-else-if="status === 'claimed'">Вы уже получили эти баллы. Проверьте баланс в профиле.</p>
       <p v-else-if="status === 'error'">Не удалось проверить предложение. Попробуйте ещё раз.</p>
       <p v-else>Для этого Telegram-аккаунта предложение не найдено.</p>
-      <div v-if="offer" class="campaign-terms"><span>1 балл = 1 ₽</span><span>{{ offer.validityDays ? `Действуют ${offer.validityDays} дней после получения` : 'Действуют 1 месяц после получения' }}</span></div>
+      <div v-if="offer" class="campaign-terms"><span>1 балл = 1 ₽</span><span v-if="offer.claimUntil">Получить до {{ new Date(offer.claimUntil).toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short' }) }} (МСК)</span><span>{{ offer.validityDays ? `Действуют ${offer.validityDays} дней после получения` : 'Действуют 1 месяц после получения' }}</span></div>
       <p v-if="error" class="campaign-error" role="alert">{{ error }}</p>
       <button v-if="offer" class="campaign-claim" type="button" :disabled="claiming" @click="claim">{{ claiming ? 'Начисляем…' : buttonLabel }}</button>
       <button v-else-if="status === 'error'" class="campaign-claim" type="button" @click="loadOffer">Повторить</button>

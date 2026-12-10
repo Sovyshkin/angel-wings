@@ -1,7 +1,7 @@
 <template>
   <div ref="entranceRoot" class="winter-platform-decor" aria-hidden="true">
     <!-- One complete rim. Coordinates include the transparent PNG margins. -->
-    <img class="winter-platform-decor__rim" src="/season/winter/platform-snow-rim.png" alt="" width="2000" height="720" decoding="async">
+    <img class="winter-platform-decor__rim" src="/season/winter/platform-snow-rim.webp" alt="" width="2000" height="720" decoding="async">
   </div>
 </template>
 

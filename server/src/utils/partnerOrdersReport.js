@@ -93,13 +93,15 @@ export function allocateReportItems(order) {
 export function allocateOrderFinancials(order, amounts) {
   const items = allocateReportItems(order)
   const weights = items.map(line => toCents(line.net))
-  const regularWeights = items.map(line => line.item.adminUnbilled ? 0 : toCents(line.net))
-  const siteWeights = items.some(line => !line.item.adminUnbilled)
-    ? regularWeights.some(Boolean) ? regularWeights : items.map(line => line.item.adminUnbilled ? 0 : 1)
-    : weights
-  const externalWeights = items.map(line => line.item.adminUnbilled ? toCents(line.net) : 0)
-  const sitePaid = distributeCents(toCents(amounts.siteRevenue ?? amounts.revenue), siteWeights)
+  const manualWeights = items.map(line => line.item.adminUnbilled ? toCents(line.net) : 0)
+  const externalCents = toCents(amounts.externalRevenue)
+  const externalWeights = manualWeights.reduce((sum, value) => sum + value, 0) >= externalCents
+    ? manualWeights : weights
   const externalPaid = distributeCents(toCents(amounts.externalRevenue), externalWeights)
+  // Edited rows may also contain the original paid merchandise. Allocate the
+  // bank portion over the remaining current values, never over zero-price gifts.
+  const siteWeights = weights.map((value, index) => Math.max(0, value - externalPaid[index]))
+  const sitePaid = distributeCents(toCents(amounts.siteRevenue ?? amounts.revenue), siteWeights)
   const paid = sitePaid.map((value, index) => value + externalPaid[index])
   const tax = distributeCents(toCents(amounts.tax), paid)
   const acquiring = distributeCents(toCents(amounts.acquiring), sitePaid)
@@ -127,10 +129,8 @@ export function getOrderReportAmounts(order, acquiringSettings) {
   const reportOrder = { ...order, total: getOrderDisplayTotal(order) }
   const orderCents = Math.max(0, toCents(reportOrder.total))
   const siteRevenueCents = paid ? Math.min(orderCents, Math.max(0, toCents(getBilledOrderTotal(reportOrder)))) : 0
-  const manualNetCents = allocateOrderItems(order).reduce((sum, line) =>
-    sum + (line.item.adminUnbilled ? toCents(line.net) : 0), 0)
   const externalRevenueCents = paid
-    ? Math.min(Math.max(0, orderCents - siteRevenueCents), manualNetCents)
+    ? Math.max(0, orderCents - siteRevenueCents)
     : 0
   const revenueCents = siteRevenueCents + externalRevenueCents
   const siteRevenue = fromCents(siteRevenueCents)

@@ -1,3 +1,5 @@
+import { getOrderDisplayTotal } from './orderDisplayTotal.js'
+
 export function getBilledOrderTotal(order) {
   return (Math.round(Number(order?.total || 0) * 100) - Math.round(Number(order?.unbilledAdjustment || 0) * 100)) / 100
 }
@@ -8,7 +10,8 @@ export function getOrderRefundDue(order) {
 }
 
 export function getRecognizedOrderRevenue(order) {
-  return Math.max(0, getBilledOrderTotal(order) - getOrderRefundDue(order))
+  // Turnover follows the final edited order, independently of its bank payment.
+  return Math.max(0, Math.round(getOrderDisplayTotal(order) * 100)) / 100
 }
 
 export function calculateEditedOrderDiscount({ previousItems, nextItems, previousDiscountAmount, partnerBonusAmount = 0, userPointsUsed = 0, promoCode }) {

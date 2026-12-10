@@ -570,7 +570,7 @@
             <label class="edit-wide">{{ selectedOrder.origin === 'ADMIN_MANUAL' && Number(selectedOrder.total) === 0 ? 'Почему сумма заказа 0 ₽' : 'Комментарий' }}<textarea v-model.trim="orderDraft.notes" class="input" rows="3" maxlength="4000" :required="selectedOrder.origin === 'ADMIN_MANUAL' && Number(selectedOrder.total) === 0"></textarea></label>
           </div>
           <div class="edit-section-title">Состав заказа</div>
-          <p v-if="hasFixedPayment" class="edit-notice">Сумма заказа пересчитается по новому составу. Выставленный счёт, платёж и чек не изменятся; разницу нужно урегулировать отдельно.</p>
+          <p v-if="hasFixedPayment" class="edit-notice">Сумма заказа и оборот пересчитаются по итоговым ценам и составу. Выставленный счёт, платёж и чек сохранят прежнюю сумму; доплату или возврат при необходимости оформите отдельно.</p>
           <p v-if="selectedOrder.cdekOrderUuid" class="edit-notice">Изменение состава здесь не обновит накладную СДЭК — проверьте отправку отдельно.</p>
           <p v-if="['SHIPPED', 'DELIVERED', 'CANCELLED', 'RETURNED'].includes(selectedOrder.status)" class="edit-notice">Заказ уже завершён или отменён. Убедитесь, что изменение состава соответствует фактическому движению товара.</p>
           <div v-for="(item, index) in orderDraft.items" :key="item.key" class="edit-item">
@@ -591,7 +591,7 @@
           </div>
           <button type="button" class="btn btn-secondary" @click="addOrderItem">+ Добавить товар</button>
           <div class="edit-summary"><span>Новая сумма заказа после скидок</span><strong>{{ formatPrice(draftTotal) }}</strong></div>
-          <p v-if="hasFixedPayment" class="edit-notice">Ранее выставлено к оплате: {{ formatPrice(getFixedPaymentAmount(selectedOrder)) }}. Новые товары будут отмечены в заказе как добавленные без изменения оплаты.</p>
+          <p v-if="hasFixedPayment" class="edit-notice">Ранее выставлено к оплате: {{ formatPrice(getFixedPaymentAmount(selectedOrder)) }}. В обороте будет учтена итоговая сумма заказа после сохранения.</p>
           <p v-if="editError" class="edit-error" role="alert">{{ editError }}</p>
         </form>
 
@@ -798,8 +798,8 @@
                 </div>
                 <div class="order-item-card__content">
                   <span class="item-name">{{ item.product?.title || 'Товар #' + item.productId }}</span>
-                  <span v-if="item.adminAddedAt" class="admin-added-label">{{ item.adminUnbilled ? 'Добавлено администратором · без изменения оплаты' : 'Добавлено администратором' }}</span>
-                  <span v-else-if="item.adminUnbilled" class="admin-added-label">Изменено в админке · без изменения оплаты</span>
+                  <span v-if="item.adminAddedAt" class="admin-added-label">Добавлено администратором</span>
+                  <span v-else-if="item.adminUnbilled" class="admin-added-label">Изменено администратором</span>
                   <span v-if="item.dosage" class="item-qty">Дозировка: {{ item.dosage }}</span>
                   <span class="item-qty">{{ item.quantity }} шт × {{ formatPrice(item.price) }}</span>
                 </div>

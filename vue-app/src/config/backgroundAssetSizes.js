@@ -127,3 +127,8 @@ export function backgroundAssetWidth(folder, asset, requestedWidth, maxHeight) {
   const [width, height] = sizes[`${folder}/${asset}`]
   return Math.min(requestedWidth, width / 2, maxHeight * width / height)
 }
+
+export function backgroundAssetDimensions(folder, asset) {
+  const [width, height] = sizes[`${folder}/${asset}`]
+  return { width, height }
+}

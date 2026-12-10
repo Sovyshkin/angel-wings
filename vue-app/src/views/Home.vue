@@ -362,7 +362,7 @@
         <div class="cta__inner">
           <div class="cta__content">
             <div class="cta__meta" aria-label="Закрытый чат и канал">
-              <img src="/consultation-cta-assets/telegram-plane.png" alt="" aria-hidden="true" width="1254" height="1254">
+              <img src="/consultation-cta-assets/telegram-plane.webp" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async">
               <span>ЗАКРЫТЫЙ ЧАТ <b>•</b> КАНАЛ</span>
               <i aria-hidden="true"></i>
               <i aria-hidden="true"></i>
@@ -377,9 +377,9 @@
                 rel="noopener noreferrer"
                 class="btn btn-primary cta__contact-btn"
               >
-                <img src="/consultation-cta-assets/telegram-plane.png" alt="" aria-hidden="true" width="1254" height="1254">
+                <img src="/consultation-cta-assets/telegram-plane.webp" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async">
                 <span>Вступить в чат</span>
-                <img class="cta__button-arrow" src="/consultation-cta-assets/arrow.png" alt="" aria-hidden="true" width="1254" height="1254">
+                <img class="cta__button-arrow" src="/consultation-cta-assets/arrow.webp" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async">
               </a>
               <a
                 href="https://t.me/+UwZu11Bt55FhNTIy"
@@ -387,21 +387,21 @@
                 rel="noopener noreferrer"
                 class="btn cta__chat-btn"
               >
-                <img src="/consultation-cta-assets/telegram-plane.png" alt="" aria-hidden="true" width="1254" height="1254">
+                <img src="/consultation-cta-assets/telegram-plane.webp" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async">
                 <span>Подписаться на канал</span>
-                <img class="cta__button-arrow" src="/consultation-cta-assets/arrow.png" alt="" aria-hidden="true" width="1254" height="1254">
+                <img class="cta__button-arrow" src="/consultation-cta-assets/arrow.webp" alt="" aria-hidden="true" width="1254" height="1254" loading="lazy" decoding="async">
               </a>
             </div>
           </div>
           <div class="cta__decoration" aria-hidden="true">
             <div class="cta__aura"></div>
-            <img class="cta__asset cta__asset--orbit" src="/consultation-cta-assets/orbit.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--chat-bars" src="/consultation-cta-assets/chat-bars.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--users cta__asset--users-left" src="/consultation-cta-assets/users.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--telegram" src="/consultation-cta-assets/telegram-glass.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--chat-dots" src="/consultation-cta-assets/chat-dots.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--users cta__asset--users-right" src="/consultation-cta-assets/users.png" alt="" width="1254" height="1254">
-            <img class="cta__asset cta__asset--plane" src="/consultation-cta-assets/telegram-plane.png" alt="" width="1254" height="1254">
+            <img class="cta__asset cta__asset--orbit" src="/consultation-cta-assets/orbit.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--chat-bars" src="/consultation-cta-assets/chat-bars.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--users cta__asset--users-left" src="/consultation-cta-assets/users.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--telegram" src="/consultation-cta-assets/telegram-glass.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--chat-dots" src="/consultation-cta-assets/chat-dots.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--users cta__asset--users-right" src="/consultation-cta-assets/users.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
+            <img class="cta__asset cta__asset--plane" src="/consultation-cta-assets/telegram-plane.webp" alt="" width="1254" height="1254" loading="lazy" decoding="async">
           </div>
         </div>
       </div>
@@ -807,8 +807,7 @@ function startHeroAssembly() {
       const image = wrapper?.querySelector('img')
       if (!wrapper || !image) return null
       const rect = image.getBoundingClientRect()
-      wrapper.style.transformOrigin = `${rect.left + rect.width / 2 - sceneRect.left}px ${rect.top + rect.height / 2 - sceneRect.top}px`
-      return { wrapper, rect }
+      return { wrapper, rect, origin: `${rect.left + rect.width / 2 - sceneRect.left}px ${rect.top + rect.height / 2 - sceneRect.top}px` }
     }
 
     const podium = layer('podium')
@@ -821,6 +820,12 @@ function startHeroAssembly() {
     const topSphere = layer('sphere-top')
     const rightSphere = layer('sphere-right')
     const smallSphere = layer('sphere-small')
+
+    // Read every layer before writing styles; interleaving these phases forces
+    // synchronous style/layout work once per decorative object.
+    for (const object of [podium, pen, topMolecule, midMolecule, rightMolecule, leftBubbles, rightBubbles, topSphere, rightSphere, smallSphere]) {
+      if (object) object.wrapper.style.transformOrigin = object.origin
+    }
 
     if (podium) run(podium.wrapper, { transform: `translate3d(${Math.ceil(sceneRect.right - podium.rect.left + 24)}px, 20px, 0) scale(.88)`, opacity: 1 }, .15 + sceneDelay, 1.35)
     if (pen) run(pen.wrapper, { transform: `translate3d(38px, ${Math.floor(sceneRect.top - pen.rect.bottom - 24)}px, 0) rotate(8deg) scale(1.05)`, opacity: 1 }, .4 + sceneDelay, 1.5)

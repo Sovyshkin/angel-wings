@@ -221,8 +221,6 @@ function buildMarketingLink(event) {
 }
 
 function getOrderItemRevenue(item) {
-  // A manual composition change after invoicing does not represent new money.
-  if (item.adminUnbilled) return 0
   return Number(item.price || 0) * Number(item.quantity || 0)
 }
 

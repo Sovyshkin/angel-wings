@@ -24,10 +24,12 @@ test('only an admin can edit a paid order; bank amount stays fixed, stock and au
   assert.equal(schemaResult.status, 0, schemaResult.stderr)
 
   const { default: adminRoutes } = await import('./admin.js')
+  const { default: analyticsRoutes } = await import('./analytics.js')
   const db = new PrismaClient()
   const app = express()
   app.use(express.json())
   app.use('/api/admin', adminRoutes)
+  app.use('/api/analytics', analyticsRoutes)
   app.use((error, _req, res, _next) => res.status(error.status || 500).json({ error: error.message }))
   const server = await new Promise(resolve => {
     const listening = app.listen(0, '127.0.0.1', () => resolve(listening))
@@ -111,6 +113,17 @@ test('only an admin can edit a paid order; bank amount stays fixed, stock and au
     assert.equal(await db.partnerCommission.count({ where: { orderId: order.id } }), 1)
     assert.equal((await calculatePartnerBalance(db, referral.id)).totalCommissions, 240)
 
+    const assertTurnover = async expected => {
+      const analytics = await fetch(`http://127.0.0.1:${server.address().port}/api/analytics/margin`, { headers: ordersHeaders })
+      assert.equal(analytics.status, 200)
+      const report = await analytics.json()
+      assert.equal(report.summary.revenue, expected)
+      assert.equal(report.products.reduce((sum, product) => sum + product.revenue, 0), expected)
+      const profile = await fetch(`http://127.0.0.1:${server.address().port}/api/admin/users/${buyer.id}`, { headers: ordersHeaders }).then(response => response.json())
+      assert.equal(profile.stats.totalSpent, expected)
+    }
+    await assertTurnover(2400)
+
     const staleResponse = await send(admin, body)
     assert.equal(staleResponse.status, 409, await staleResponse.text())
     assert.equal((await db.partnerCommission.findUnique({ where: { orderId: order.id } })).amount, 240)
@@ -136,7 +149,16 @@ test('only an admin can edit a paid order; bank amount stays fixed, stock and au
     assert.equal((await db.partnerCommission.findUnique({ where: { orderId: order.id } })).amount, 100)
     assert.equal((await calculatePartnerBalance(db, referral.id)).totalCommissions, 100)
 
+    const beforeReduction = await db.order.findUnique({ where: { id: order.id }, include: { items: true } })
+    const reduction = await send(admin, {
+      expectedUpdatedAt: beforeReduction.updatedAt.toISOString(),
+      expectedEditVersion: beforeReduction.editVersion,
+      items: [{ id: beforeReduction.items[0].id, productId: first.id, quantity: 1, price: 500 }]
+    })
+    assert.equal(reduction.status, 200, await reduction.text())
+    await assertTurnover(500)
     const remaining = await db.order.findUnique({ where: { id: order.id }, include: { items: true } })
+    assert.equal(remaining.paymentAmount, 1000)
     const replaceResponse = await send(admin, {
       expectedUpdatedAt: remaining.updatedAt.toISOString(),
       expectedEditVersion: remaining.editVersion,
@@ -156,6 +178,7 @@ test('only an admin can edit a paid order; bank amount stays fixed, stock and au
     assert.equal((await calculatePartnerBalance(db, referral.id)).totalCommissions, 0)
     assert.equal((await db.product.findUnique({ where: { id: first.id } })).stock, 10)
     assert.equal((await db.product.findUnique({ where: { id: second.id } })).stock, 5)
+    await assertTurnover(0)
 
     const promo = await db.promoCode.create({ data: {
       code: 'EDIT10', discountType: 'percentage', discountValue: 10,

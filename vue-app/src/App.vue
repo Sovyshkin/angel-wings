@@ -85,7 +85,7 @@
         </router-link>
         <nav class="header__nav" :style="winterHeaderIndicator">
           <router-link to="/" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/') }" :aria-current="isHeaderNavActive('/') ? 'page' : 'false'">Главная</router-link>
-          <router-link to="/about" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/about') }" :aria-current="isHeaderNavActive('/about') ? 'page' : 'false'" @click.prevent="beginAboutTransition">О нас</router-link>
+          <router-link to="/about" @pointerenter="prepareMoleculeVideo" @focus="prepareMoleculeVideo" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/about') }" :aria-current="isHeaderNavActive('/about') ? 'page' : 'false'" @click.prevent="beginAboutTransition">О нас</router-link>
           <router-link to="/catalog" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/catalog') }" :aria-current="isHeaderNavActive('/catalog') ? 'page' : 'false'">Каталог</router-link>
           <router-link to="/blog" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/blog') }" :aria-current="isHeaderNavActive('/blog') ? 'page' : 'false'">Блог</router-link>
           <router-link to="/dealers" class="nav-link" :class="{ 'nav-link--current': isHeaderNavActive('/dealers') }" :aria-current="isHeaderNavActive('/dealers') ? 'page' : 'false'">Дилеры</router-link>
@@ -155,7 +155,7 @@
           </svg>
           Главная
         </router-link>
-        <router-link to="/about" class="nav-link" @click.prevent="beginAboutTransition(true)">
+        <router-link to="/about" @pointerenter="prepareMoleculeVideo" @focus="prepareMoleculeVideo" class="nav-link" @click.prevent="beginAboutTransition(true)">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="12" cy="12" r="10"/>
             <path d="M12 16v-4M12 8h.01"/>
@@ -255,6 +255,8 @@
         class="global-dock__item"
         :class="{ 'is-active': isGlobalDockItemActive(item) }"
         :aria-current="isGlobalDockItemActive(item) ? 'page' : undefined"
+        @pointerenter="item.to === '/about' && prepareMoleculeVideo()"
+        @focus="item.to === '/about' && prepareMoleculeVideo()"
         @click="handleGlobalDockNavigation(item, $event)"
       >
         <svg v-if="item.icon === 'home'" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -284,7 +286,7 @@
       <video
         :key="themeStore.isDark ? 'dark-sphere' : 'light-sphere'"
         class="molecule-transition__video"
-        :src="themeStore.isDark ? '/about-assets/about-sphere-transparent.webm' : '/about-assets/about-sphere-white-final.mp4'"
+        :src="sphereSourceEnabled ? (themeStore.isDark ? '/about-assets/about-sphere-transparent.webm' : '/about-assets/about-sphere-white-final.mp4') : undefined"
         autoplay
         muted
         loop
@@ -418,7 +420,7 @@
           <div class="footer__col">
             <h4 class="footer__title">Информация</h4>
             <ul class="footer__links">
-              <li><router-link to="/about" @click.prevent="beginAboutTransition">О компании</router-link></li>
+              <li><router-link to="/about" @pointerenter="prepareMoleculeVideo" @focus="prepareMoleculeVideo" @click.prevent="beginAboutTransition">О компании</router-link></li>
               <li><router-link to="/delivery-payment">Доставка и оплата</router-link></li>
               <li><router-link to="/guarantees">Гарантии</router-link></li>
               <li><router-link to="/faq">Частые вопросы</router-link></li>
@@ -582,6 +584,12 @@ let removeRouteRecoveryListeners = null
 const waitFor = (duration) => new Promise(resolve => window.setTimeout(resolve, duration))
 const ABOUT_MOVE_DURATION = 2850
 const ABOUT_CONTENT_REVEAL_DELAY = 850
+// Keep the persistent video node, but do not download hidden About artwork on
+// every page. Navigation intent starts loading before the entrance animation.
+const sphereSourceEnabled = ref(false)
+function prepareMoleculeVideo() {
+  sphereSourceEnabled.value = true
+}
 
 async function settleAboutTransition() {
   requestAnimationFrame(() => {
@@ -599,6 +607,7 @@ async function settleAboutTransition() {
 async function beginAboutTransition(closeMenu = false) {
   if (closeMenu) closeMobileMenu()
   if (moleculeTransition.isRunning || route.path === '/about') return
+  prepareMoleculeVideo()
 
   if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
     await router.push('/about')
@@ -663,6 +672,7 @@ watch(mobileMenuOpen, (isOpen) => {
 })
 
 watch(() => route.path, (path) => {
+  if (path === '/about') prepareMoleculeVideo()
   // Leaving the About page must always cancel a pending entrance animation.
   // Otherwise its final frame can remain visible above the Home hero.
   if (path !== '/about') {

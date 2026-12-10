@@ -247,6 +247,7 @@
             </label>
           </div>
 
+          <PointValidityField v-model="form.validityDays"/>
           <div v-if="error" class="error-message">{{ error }}</div>
           <div v-if="success" class="success-message">{{ success }}</div>
 
@@ -272,6 +273,7 @@
 </template>
 
 <script setup>
+import PointValidityField from '../components/PointValidityField.vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { useQuerySelection } from '../composables/useQuerySelection'
@@ -319,6 +321,7 @@ const form = ref({
   scope: scopeSelection.value,
   userId: null,
   amount: '',
+  validityDays: null,
   message: '',
   segment: {
     type: segmentSelection.value,
@@ -373,6 +376,8 @@ const previewTitle = computed(() => {
 const canSubmit = computed(() => {
   const amount = Math.floor(Number(form.value.amount) || 0)
   if (amount <= 0 || amount > 1_000_000) return false
+  const days = form.value.validityDays
+  if (days !== null && (!Number.isInteger(days) || days < 1 || days > 365)) return false
   if (form.value.scope === 'user') return Boolean(form.value.userId)
   return segmentReady.value && !previewLoading.value && !previewError.value && Number(preview.value.total || 0) > 0
 })
@@ -530,7 +535,8 @@ async function submitCredit() {
     ? `Начислить ${formatNumber(amount)} баллов пользователю ${selectedUser.value?.email || selectedUser.value?.phone || selectedUser.value?.id}?`
     : `Начислить ${formatNumber(amount)} баллов группе "${form.value.scope === 'all' ? 'Все пользователи' : selectedSegment.value.label}"? Под фильтр попадает ${formatNumber(count)} пользователей.`
 
-  if (!confirm(confirmation)) return
+  const expiryNotice = form.value.validityDays === null ? '\nБез срока сгорания.' : `\nНеиспользованные баллы сгорят через ${form.value.validityDays} дней после начисления.`
+  if (!confirm(confirmation + expiryNotice)) return
 
   submitting.value = true
   try {
@@ -539,6 +545,7 @@ async function submitCredit() {
       userId: form.value.scope === 'user' ? form.value.userId : undefined,
       amount,
       message: form.value.message,
+      validityDays: form.value.validityDays,
       segment: form.value.scope === 'segment' || form.value.scope === 'all' ? buildPreviewSegment() : undefined
     }
     const { data } = await axios.post('/api/admin/points/credit', payload)

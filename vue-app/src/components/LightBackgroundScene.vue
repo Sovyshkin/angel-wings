@@ -5,7 +5,7 @@
       <img v-for="item in zone.items" :key="item.id" class="light-scene-object"
         :class="[`light-scene-object--${item.role}`, { 'light-scene-object--float': item.role === 'primary' }]"
         :src="`/home-scene-light/${item.asset}.webp`" :style="item.style"
-        alt="" loading="lazy" decoding="async">
+        v-bind="backgroundAssetDimensions('home-scene-light', item.asset)" alt="" loading="lazy" decoding="async">
     </template>
   </div>
 </template>
@@ -13,7 +13,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { lightBackgroundSceneConfig as config } from '../config/lightBackgroundSceneConfig'
-import { backgroundAssetWidth } from '../config/backgroundAssetSizes'
+import { backgroundAssetWidth, backgroundAssetDimensions } from '../config/backgroundAssetSizes'
 
 const props = defineProps({ height: { type: Number, default: 0 } })
 const width = ref(window.innerWidth)

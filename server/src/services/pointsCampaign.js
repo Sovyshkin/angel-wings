@@ -25,7 +25,7 @@ export async function claimPointsCampaignOffer(db, userId, now = new Date(), cam
     if (campaignKey !== POINTS_CAMPAIGN_KEY && !campaign) throw Object.assign(new Error('Кампания не найдена'), { status: 404 })
     if (campaign && !['SENDING', 'PAUSED', 'FINISHED'].includes(campaign.status)) throw Object.assign(new Error('Кампания ещё не запущена'), { status: 409 })
     const settings = campaign ? JSON.parse(campaign.settingsJson) : null
-    if (settings?.claimUntil && now > new Date(settings.claimUntil)) throw Object.assign(new Error('Срок получения подарка истёк'), { status: 410 })
+    if (settings?.claimUntil && now >= new Date(settings.claimUntil)) throw Object.assign(new Error('Срок получения подарка истёк'), { status: 410 })
     if (offer.claimedAt) {
       return { alreadyClaimed: true, amount: offer.amount, expiresAt: offer.expiresAt }
     }
@@ -84,7 +84,7 @@ export async function expireDuePointsCampaignOffers(db, now = new Date(), { camp
             balanceAfter: updated.pointsBalance,
             type: 'CAMPAIGN_EXPIRE',
             batchId: offer.campaignKey,
-            message: closed ? 'Акция «Подарок Angel Wings: 4 000 баллов» завершена. Неиспользованный остаток аннулирован' : 'Срок действия подарочных баллов истёк'
+            message: closed ? 'Акция «Подарок Angel Wings: 4 000 баллов» завершена. Неиспользованный остаток аннулирован' : 'Срок действия начисленных баллов истёк'
           }
         })
       }

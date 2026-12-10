@@ -18,9 +18,23 @@
   <link rel="icon" type="image/svg+xml" href="/angel-wings-logo-light.svg?v=2">
   <link rel="preload" href="/fonts/manrope-cyrillic.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
   <link rel="preload" href="/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
-  <link rel="preload" href="/hero-assets/ручка-720.webp" as="image" type="image/webp" fetchpriority="high">
-  <link rel="preload" href="/hero-assets/кольцо-1300.webp" as="image" type="image/webp" fetchpriority="high">
-  <link rel="preload" href="/hero-assets/подставка-1200.webp" as="image" type="image/webp" fetchpriority="high">
+  <script>
+    // Only the home page needs these resources. Its CSS background is the LCP
+    // image, so discover the active edition before the application bundle runs.
+    if (location.pathname === '/') {
+      const background = document.documentElement.dataset.theme === 'light'
+        ? 'neon-lab-background-light.webp' : 'neon-lab-background.webp'
+      for (const file of [background, 'ручка-720.webp']) {
+        const link = document.createElement('link')
+        link.rel = 'preload'
+        link.as = 'image'
+        link.type = 'image/webp'
+        link.fetchPriority = 'high'
+        link.href = '/hero-assets/' + file
+        document.head.appendChild(link)
+      }
+    }
+  </script>
 
   <!-- Google Tag Manager -->
   <script>

@@ -8,7 +8,7 @@
       </div>
       <div class="about-hero__podium" aria-hidden="true">
         <div class="about-hero__podium-motion">
-          <img src="/about-assets/hero-podium.png" alt="">
+          <img src="/about-assets/hero-podium.webp" alt="" width="1254" height="1254">
         </div>
       </div>
       <div class="about-hero__visual" aria-hidden="true">
@@ -38,7 +38,7 @@
               <span class="journey-tile__orb" aria-hidden="true">
                 <picture>
                   <source :srcset="step.orbWebp" type="image/webp">
-                  <img :src="step.orb" alt="" decoding="async" fetchpriority="high">
+                  <img :src="step.orb" alt="" width="1278" height="1230" decoding="async">
                 </picture>
               </span>
               <span class="journey-tile__title">{{ step.title }}</span>
@@ -123,7 +123,7 @@
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <img :src="step.person.image" :alt="step.person.name" loading="lazy" decoding="async">
+                  <img :src="step.person.image" :alt="step.person.name" width="721" height="819" loading="lazy" decoding="async">
                   <span>
                     <small>{{ step.person.role }}</small>
                     <strong>{{ step.person.name }}</strong>
@@ -157,7 +157,7 @@
               ref="productionVideo"
               class="production-player__video"
               src="/about-assets/production.mp4"
-              poster="/about-assets/production-poster.png"
+              poster="/about-assets/production-poster.webp"
               preload="metadata"
               playsinline
               :controls="hasProductionStarted"
@@ -202,7 +202,7 @@
           </div>
 
           <div class="goal-panel__signal" aria-hidden="true">
-            <img src="/about-assets/goal-quality-seal.png" alt="">
+            <img src="/about-assets/goal-quality-seal.webp" alt="" width="1278" height="1230" loading="lazy" decoding="async">
           </div>
         </div>
       </div>

@@ -2,8 +2,8 @@ const winterFiles = [
   'winter-background.webp', 'fir-top-left.webp', 'fir-top-right.webp',
   'snow-bottom-left.webp', 'snow-bottom-right.webp',
   'bauble-snow.webp', 'bauble-snowflake.webp', 'bauble-vial.webp',
-  'platform-snow-rim.png',
-  ...Array.from({ length: 5 }, (_, i) => `snowflake-ice-0${i + 1}.png`)
+  'platform-snow-rim.webp',
+  ...Array.from({ length: 5 }, (_, i) => `snowflake-ice-0${i + 1}.webp`)
 ]
 let prepared
 

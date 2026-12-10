@@ -83,13 +83,29 @@ export function normalizePointMessage(value) {
   return message ? message.slice(0, 500) : null
 }
 
-export async function creditUserPoints(tx, { userId, amount, message = null, createdById = null, batchId = null, type = USER_POINT_TYPES.ADMIN_CREDIT, orderId = null }) {
+export async function creditUserPoints(tx, { userId, amount, message = null, createdById = null, batchId = null, type = USER_POINT_TYPES.ADMIN_CREDIT, orderId = null, expiresAt = null }) {
   const normalizedAmount = normalizePointAmount(amount)
   if (!Number.isInteger(userId) || userId <= 0) {
     throw Object.assign(new Error('Некорректный пользователь'), { status: 400 })
   }
   if (normalizedAmount <= 0) {
     throw Object.assign(new Error('Укажите положительное количество баллов'), { status: 400 })
+  }
+
+  const now = new Date()
+  const expiry = expiresAt ? new Date(expiresAt) : null
+  if (expiry && (!Number.isFinite(expiry.getTime()) || expiry <= now)) {
+    throw Object.assign(new Error('Дата сгорания баллов должна быть в будущем'), { status: 400 })
+  }
+  if (expiry) {
+    batchId ||= `manual-credit-${createPointBatchId()}`
+    await tx.pointCampaignOffer.create({ data: {
+      campaignKey: batchId, userId, amount: normalizedAmount, claimedAt: now,
+      expiresAt: expiry, remainingPoints: normalizedAmount,
+      emailStatus: 'SKIPPED', telegramStatus: 'SKIPPED'
+    } })
+    const suffix = `Срок действия: до ${expiry.toLocaleString('ru-RU', { timeZone: 'Europe/Moscow', dateStyle: 'short', timeStyle: 'short' })} (МСК)`
+    message = `${String(message || 'Ручное начисление').slice(0, 500 - suffix.length - 2)}. ${suffix}`
   }
 
   const user = await tx.user.update({

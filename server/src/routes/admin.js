@@ -27,7 +27,7 @@ import { applyStockAdjustments, parseStockAdjustmentRequest } from '../utils/sto
 import { applyOrderStockChanges } from '../utils/orderStock.js'
 import { deductPaidOrderStock, releaseOrderStock, updatePaymentStatusWithStock } from '../utils/paidOrderStock.js'
 import { DEFAULT_ACQUIRING_SETTINGS, getAcquiringSettings, parseAcquiringPlan } from '../utils/acquiringSettings.js'
-import { calculateEditedOrderDiscount, calculateOrderEditAmounts, getBilledOrderTotal } from '../utils/orderEditAmounts.js'
+import { calculateEditedOrderDiscount, calculateOrderEditAmounts, getRecognizedOrderRevenue } from '../utils/orderEditAmounts.js'
 import { resolveManualOrderPromo, claimManualOrderPromo } from '../utils/manualOrderPromo.js'
 import { isActivePartner, isRetiredPartner } from '../utils/promoEligibility.js'
 import { isCustomAdminRole } from '../utils/adminPermissions.js'
@@ -721,7 +721,7 @@ router.get('/users/:id', authenticate, requireAdmin, async (req, res, next) => {
     const successfulOrders = orders.filter(order =>
       !['CANCELLED', 'RETURNED'].includes(order.status) && paidStatuses.has(String(order.paymentStatus || '').toUpperCase())
     )
-    const totalSpent = successfulOrders.reduce((sum, order) => sum + getBilledOrderTotal(order), 0)
+    const totalSpent = successfulOrders.reduce((sum, order) => sum + getRecognizedOrderRevenue(order), 0)
     const products = new Map()
 
     for (const order of successfulOrders) {

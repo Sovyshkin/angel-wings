@@ -104,7 +104,16 @@ test('billed order total keeps earlier installments and excludes admin-only chan
   assert.equal(getOrderRefundDue({ total: 900, unbilledAdjustment: -100, paymentStatus: 'PAID' }), 100)
   assert.equal(getRecognizedOrderRevenue({ total: 900, unbilledAdjustment: -100, paymentStatus: 'PAID' }), 900)
   assert.equal(getOrderRefundDue({ total: 1200, unbilledAdjustment: 200, paymentStatus: 'PAID' }), 0)
-  assert.equal(getRecognizedOrderRevenue({ total: 1200, unbilledAdjustment: 200, paymentStatus: 'PAID' }), 1000)
+  assert.equal(getRecognizedOrderRevenue({ total: 1200, unbilledAdjustment: 200, paymentStatus: 'PAID' }), 1200)
+})
+
+test('turnover uses final prices for gifted, discounted and increased orders', () => {
+  for (const [total, unbilledAdjustment] of [[0, -100000], [60000, -40000], [120000, 20000]]) {
+    const order = { total, unbilledAdjustment, paymentAmount: 100000, paymentStatus: 'PAID' }
+    assert.equal(getRecognizedOrderRevenue(order), total)
+    assert.equal(getBilledOrderTotal(order), 100000)
+    assert.equal(order.paymentAmount, 100000)
+  }
 })
 
 test('repeated admin edits keep the original billed total', () => {

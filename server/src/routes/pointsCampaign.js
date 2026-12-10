@@ -26,7 +26,7 @@ router.get('/offer', authenticate, async (req, res, next) => {
     const settings = offer ? byKey.get(offer.campaignKey) : null
     const values = { name: req.user.name || 'клиент', points: Number(offer?.amount || 4000).toLocaleString('ru-RU'), claim_url: offer ? `https://angel-wings.ru/?claim=${encodeURIComponent(offer.campaignKey)}` : '' }
     res.set('Cache-Control', 'no-store').json({
-      offer: offer ? { campaignKey: offer.campaignKey, amount: offer.amount, title: settings ? renderCampaignText(settings.claimTitle, values) : 'Ваши баллы ждут вас', body: settings ? renderCampaignText(settings.claimBody, values) : 'Получите 4 000 баллов для следующего заказа. Они появятся на балансе только после нажатия кнопки.', buttonText: settings?.buttonText || 'Получить {{points}} баллов', imageUrl: settings?.imageUrl ? `https://angel-wings.ru${settings.imageUrl}` : null, validityDays: settings?.validityDays || null } : null,
+      offer: offer ? { campaignKey: offer.campaignKey, amount: offer.amount, title: settings ? renderCampaignText(settings.claimTitle, values) : 'Ваши баллы ждут вас', body: settings ? renderCampaignText(settings.claimBody, values) : 'Получите 4 000 баллов для следующего заказа. Они появятся на балансе только после нажатия кнопки.', buttonText: settings?.buttonText || 'Получить {{points}} баллов', imageUrl: settings?.imageUrl ? `https://angel-wings.ru${settings.imageUrl}` : null, claimUntil: settings?.claimUntil || null, validityDays: settings?.validityDays || null } : null,
       claimed: Boolean(requestedKey && offers.some(item => item.claimedAt))
     })
   } catch (error) {
