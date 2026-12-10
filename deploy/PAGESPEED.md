@@ -29,3 +29,12 @@ Production-сборка Vite; браузерные проверки 1440×1000 �
 4. Проверить `curl -I https://angel-wings.ru/season/winter/fir-top-left.webp`: для успешного ответа должен появиться `Cache-Control: max-age=604800`. Проверить страницу оформления, затем повторить PageSpeed для того же URL и устройства.
 
 Ссылки на принципы оптимизации: [приоритет и обнаружение LCP](https://developer.chrome.com/docs/performance/insights/lcp-discovery), [принудительная компоновка](https://developer.chrome.com/docs/performance/insights/forced-reflow).
+
+## Мобильная сцена: дополнительная оптимизация
+
+- Hero получает responsive WebP через `srcset`/`sizes`; скрытые зимой сборки не монтируются.
+- Зимний декор подключён под новыми именами `*-compact.webp`: суммарно 494 948 вместо 1 534 112 байт исходных WebP. Источники сохранены; генераторы находятся в `vue-app/scripts/` и требуют Pillow.
+- На экранах до 767px первый экран показывается сразу без вступительной сборки. Фон нижних секций монтируется при приближении к ним (IntersectionObserver, запас 100px).
+- Иконка cookies уменьшена до 192px.
+
+Локальная production-сборка, Lighthouse mobile: 93 балла, LCP 2,8 с, TBT 130 мс, Speed Index 2,0 с, загрузка 1210 КиБ. Это отдельный лабораторный запуск на localhost, без рабочего API; он не заменяет повторный PageSpeed после публикации. При проверке production у `/hero-assets/` и `/season/winter/` отсутствовал Cache-Control: необходимо применить конфигурацию Nginx из этого каталога.

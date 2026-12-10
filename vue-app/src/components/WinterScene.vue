@@ -1,12 +1,12 @@
 <template>
   <div ref="entranceRoot" class="winter-scene" aria-hidden="true">
     <div class="winter-scene__corner winter-scene__corner--left">
-      <img src="/season/winter/snow-bottom-left.webp" alt="" width="414" height="243">
-      <img class="winter-scene__corner-branch" src="/season/winter/fir-top-right.webp" alt="" width="449" height="249">
+      <img src="/season/winter/snow-bottom-left-compact.webp" alt="" width="414" height="243">
+      <img class="winter-scene__corner-branch" src="/season/winter/fir-top-right-compact.webp" alt="" width="449" height="249">
     </div>
     <div class="winter-scene__corner winter-scene__corner--right">
-      <img src="/season/winter/snow-bottom-right.webp" alt="" width="306" height="153">
-      <img class="winter-scene__corner-branch" src="/season/winter/fir-top-left.webp" alt="" width="509" height="273">
+      <img src="/season/winter/snow-bottom-right-compact.webp" alt="" width="306" height="153">
+      <img class="winter-scene__corner-branch" src="/season/winter/fir-top-left-compact.webp" alt="" width="509" height="273">
     </div>
     <div class="winter-scene__bokeh"></div>
     <div class="winter-scene__particles" data-winter-physics="atmosphere">

@@ -6,7 +6,7 @@ html[data-season="winter"] {
 }
 
 html[data-season="winter"] .app {
-  background: #071126 url('/season/winter/winter-background.webp') center / cover fixed no-repeat;
+  background: #071126 url('/season/winter/winter-background-compact.webp') center / cover fixed no-repeat;
 }
 
 html[data-season="winter"] .app .main {
@@ -144,7 +144,7 @@ html[data-season="winter"] .app .feature-card::before {
   height: 126px;
   right: 0;
   bottom: 0;
-  background: url('/season/winter/frost-corner.webp') center / contain no-repeat;
+  background: url('/season/winter/frost-corner-compact.webp') center / contain no-repeat;
   transform: scaleX(-1);
   opacity: .62;
   pointer-events: none;
@@ -187,7 +187,7 @@ html[data-season="winter"] .app .catalog .filter-item.active .filter-icon { back
 }
 
 html[data-season="winter"][data-theme="light"] .app {
-  background: linear-gradient(rgba(245, 249, 255, .9), rgba(239, 246, 255, .9)), url('/season/winter/winter-background.webp') center / cover fixed no-repeat;
+  background: linear-gradient(rgba(245, 249, 255, .9), rgba(239, 246, 255, .9)), url('/season/winter/winter-background-compact.webp') center / cover fixed no-repeat;
 }
 html[data-season="winter"][data-theme="light"] .app .hero-neon__background--light { background: #eaf3ff url('/hero-assets/neon-lab-background-light.webp') center / cover no-repeat; }
 html[data-season="winter"][data-theme="light"] .app .home-sections { background: linear-gradient(180deg, #e8f0fc, #f4f8ff); }
@@ -223,7 +223,7 @@ html[data-season="winter"] .winter-scene__bauble--first { top: 98px; right: 17%;
 html[data-season="winter"] .winter-scene__bauble--second { top: 133px; right: 4%; }
 html[data-season="winter"] .winter-scene__flake { opacity: .4; width: 24px; }
 html[data-season="winter"] .winter-scene__particles span:nth-child(3n) { filter: blur(2px); opacity: .28; }
-html[data-season="winter"] .app :is(.features-lead, .feature-card, .filter-section) { background-image: url('/season/winter/frost-corner.webp'), linear-gradient(145deg, rgba(31,52,91,.73), var(--winter-glass)); background-size: 110px 110px, auto; background-position: left bottom, center; background-repeat: no-repeat; }
+html[data-season="winter"] .app :is(.features-lead, .feature-card, .filter-section) { background-image: url('/season/winter/frost-corner-compact.webp'), linear-gradient(145deg, rgba(31,52,91,.73), var(--winter-glass)); background-size: 110px 110px, auto; background-position: left bottom, center; background-repeat: no-repeat; }
 html[data-season="winter"] .app .features { padding-block: 6rem; }
 html[data-season="winter"] .app .features-kicker { color: #a3adbf; }
 html[data-season="winter"] .app .catalog__hero { padding-block: 1.4rem; margin-bottom: 1.5rem; }

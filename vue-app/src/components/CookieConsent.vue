@@ -10,7 +10,7 @@
       <span class="cookie-consent__shine" aria-hidden="true"></span>
 
       <img
-        src="/cookie-liquid.webp"
+        src="/cookie-liquid-192.webp"
         class="cookie-consent__icon"
         alt=""
         width="68"
