@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "identifier": "urn:air:angel-wings.ru:site-guide",
+      "displayName": "Angel Wings — навигация по официальному сайту",
+      "description": "Официальные страницы каталога, компании, доставки и контактов.",
+      "type": "text/plain",
+      "url": "https://angel-wings.ru/llms.txt",
+      "representativeQueries": ["Где найти официальный каталог Angel Wings?", "Как связаться с Angel Wings и узнать условия доставки?"]
+    }
+  ]
+}

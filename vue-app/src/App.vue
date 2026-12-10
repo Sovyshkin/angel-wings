@@ -107,7 +107,7 @@
             <span class="user-avatar">{{ getInitials }}</span>
           </router-link>
 
-          <router-link v-else to="/auth" class="auth-btn">
+          <router-link v-else to="/auth" class="auth-btn" aria-label="Войти в личный кабинет">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M20 21v-2a4 4 0 00-4-4H8a4 4 0 00-4 4v2"/>
               <circle cx="12" cy="7" r="4"/>
@@ -407,7 +407,7 @@
           </div>
           
           <div class="footer__col">
-            <h4 class="footer__title">Каталог</h4>
+            <h2 class="footer__title">Каталог</h2>
             <ul class="footer__links">
               <li><router-link to="/catalog?category=longevitiya">Долголетие</router-link></li>
               <li><router-link to="/catalog?category=immunomodulyatory">Иммуномодуляторы</router-link></li>
@@ -418,7 +418,7 @@
           </div>
           
           <div class="footer__col">
-            <h4 class="footer__title">Информация</h4>
+            <h2 class="footer__title">Информация</h2>
             <ul class="footer__links">
               <li><router-link to="/about" @pointerenter="prepareMoleculeVideo" @focus="prepareMoleculeVideo" @click.prevent="beginAboutTransition">О компании</router-link></li>
               <li><router-link to="/delivery-payment">Доставка и оплата</router-link></li>
@@ -434,7 +434,7 @@
           </div>
           
           <div class="footer__col">
-            <h4 class="footer__title">Контакты</h4>
+            <h2 class="footer__title">Контакты</h2>
             <div class="footer__contact">
               <div class="contact-item">
                 <span class="contact-icon">
@@ -488,7 +488,7 @@
               <span class="payment-icon">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/></svg>
               </span>
-              <span class="payment-icon payment-icon--sbp" aria-label="СБП">
+              <span class="payment-icon payment-icon--sbp" role="img" aria-label="Система быстрых платежей">
                 <svg width="19" height="24" viewBox="0 0 97 120" fill="none" xmlns="http://www.w3.org/2000/svg">
                   <path d="M0 26.12l14.532 25.975v15.844L.017 93.863 0 26.12z" fill="#5B57A2"/>
                   <path d="M55.797 42.643l13.617-8.346 27.868-.026-41.485 25.414V42.643z" fill="#D90751"/>
@@ -2088,7 +2088,7 @@ html.is-page-inactive *::after {
   margin: 0;
   font-size: 0.8rem;
   line-height: 1.5;
-  color: var(--text-muted);
+  color: var(--text-secondary);
 }
 
 .footer__payments {
@@ -2099,7 +2099,7 @@ html.is-page-inactive *::after {
 
 .payment-label {
   font-size: 0.75rem;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.08em;
 }
@@ -2135,7 +2135,7 @@ html.is-page-inactive *::after {
 .footer__copyright {
   font-family: var(--font-body);
   font-size: 0.8rem;
-  color: var(--text-muted);
+  color: var(--text-secondary);
   letter-spacing: 0.05em;
   transition: color 0.4s ease;
 }
