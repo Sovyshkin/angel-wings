@@ -45,3 +45,44 @@ test('CIS cities appear before other countries, including when CDEK returns many
   assert.equal(results.length, 8)
   assert.ok(results.some(city => city.country_code === 'TR'))
 })
+
+test('bare settlement name merges typed settlements with namesakes in other regions', async () => {
+  const calls = []
+  const lookup = async (name, options) => {
+    calls.push([name, options.country_code])
+    if (name === 'Селятино') return [
+      { code: 1934744, city: 'Селятино', region: 'Тверская область', country_code: 'RU' },
+      { code: 1934745, city: 'Селятино', region: 'Псковская область', country_code: 'RU' }
+    ]
+    if (name === 'Селятино (рп)') return [{ code: 129, city: name, region: 'Московская область', country_code: 'RU' }]
+    return []
+  }
+  const results = await searchCdekCities('Селятино', lookup)
+  assert.deepEqual(results.map(city => city.code), [1934744, 1934745, 129])
+  assert.ok(calls.some(([name, country]) => name === 'Селятино (рп)' && country === 'RU'))
+})
+
+test('settlement types work for arbitrary names, including multiword names and user prefixes', async () => {
+  for (const [query, stored] of [
+    ['Лесной', 'Лесной (пгт)'], ['Красный Яр', 'Красный Яр (с)'],
+    ['Новинки', 'Новинки (д)'], ['п. Лесной', 'Лесной (п)'],
+    ['посёлок городского типа Лесной', 'Лесной (пгт)'],
+    ['Селятино (рп)', 'Селятино (рп)']
+  ]) {
+    const results = await searchCdekCities(query, async name => name === stored ? [{ code: 129, city: stored, country_code: 'RU' }] : [])
+    assert.equal(results.length, 1, query)
+    assert.equal(results[0].city, stored)
+  }
+})
+
+test('country filters, duplicate removal and partial lookup failures are preserved', async () => {
+  const calls = []
+  await searchCdekCities('Лесной', async (name, options) => { calls.push(options.country_code); return [] }, { countryCode: 'KZ' })
+  assert.ok(calls.every(code => code === 'KZ'))
+  const results = await searchCdekCities('Лесной', async name => {
+    if (name === 'Лесной (рп)') throw new Error('Temporary upstream failure')
+    return [{ code: 42, city: 'Лесной (п)', country_code: 'RU' }]
+  })
+  assert.equal(results.length, 1)
+  await assert.rejects(searchCdekCities('Лесной', async () => { throw new Error('Unavailable') }), /Unavailable/)
+})

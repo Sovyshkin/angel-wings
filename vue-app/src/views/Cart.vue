@@ -1898,6 +1898,7 @@
 </template>
 
 <script setup>
+import { unambiguousCity } from '../utils/citySelection'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import CheckoutGift from '../components/checkout/CheckoutGift.vue'
 import { useCheckoutGift } from '../composables/useCheckoutGift'
@@ -2420,8 +2421,7 @@ function citySuggestionQuery() {
 
 function selectedCityFilters(city) {
   const raw = String(pickupCombinedSearch.value || '').trim()
-  const key = value => String(value || '').toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[‐‑–—-]/g, ' ').replace(/\s+/g, ' ').trim()
-  if (raw && !raw.includes(',') && !/\d/.test(raw) && key(city.city).startsWith(key(raw))) return { street: '', house: '' }
+  if (raw && citySuggestionQuery() === raw) return { street: '', house: '' }
   return { street: parsedPickupSearch.value.street, house: parsedPickupSearch.value.house }
 }
 
@@ -2449,12 +2449,6 @@ function chooseCitySuggestionOrSearch() {
   } else searchCityAndPickup()
 }
 
-function unambiguousCity(query, candidates) {
-  if (candidates.length === 1) return candidates[0]
-  const key = value => String(value || '').toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[‐‑–—-]/g, ' ').replace(/\s+/g, ' ').trim()
-  const exact = candidates.filter(candidate => key(candidate.city) === key(query))
-  return exact.length === 1 ? exact[0] : null
-}
 
 async function selectCitySuggestion(suggestion) {
   if (!suggestion?.code || loadingPickup.value) return

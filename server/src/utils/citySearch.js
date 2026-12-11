@@ -55,9 +55,31 @@ export function cityLookupPlans(query, countryCode = '') {
   return [...new Map(plans.map(plan => [`${normalizeCitySearch(plan.name)}:${plan.countryCode}`, plan])).values()]
 }
 
+// CDEK matches the full stored name, including settlement type. Query all
+// common variants even when the bare name already found namesakes elsewhere.
+const settlementTypes = ['рп', 'пгт', 'п', 'с', 'д', 'х', 'ст-ца']
+const settlementPrefix = /^(?:р\.?\s*п\.?|пгт\.?|п\.?|пос[её]лок(?:\s+городского\s+типа)?|рабочий\s+пос[её]лок|с\.?|село|д\.?|деревня|х\.?|хутор|ст-ца|станица)\s+/iu
+const settlementSuffix = /\s*\((?:рп|пгт|п|с|д|х|ст-ца)\)\s*$/iu
+
+export function settlementLookupPlans(query, countryCode = '') {
+  const country = String(countryCode || '').toUpperCase()
+  if (country && country !== 'RU') return []
+  const raw = String(query || '').trim()
+  const base = raw.replace(settlementPrefix, '').replace(settlementSuffix, '').trim()
+  if (base.length < 3 || !/^[а-яё][а-яё\s‐‑–—-]*$/iu.test(base)) return []
+  // Alias expansion already resolves major cities; avoid redundant requests.
+  if (base === raw && aliases.some(entry => entry.names.some(name => normalizeCitySearch(name) === normalizeCitySearch(base)))) return []
+  return [base, ...settlementTypes.map(type => `${base} (${type})`)]
+    .map(name => ({ name, countryCode: 'RU' }))
+}
+
 export async function searchCdekCities(query, lookup, { countryCode = '', limit = 20 } = {}) {
-  const plans = cityLookupPlans(query, countryCode)
-  if (!plans.length) return []
+  const originalPlans = cityLookupPlans(query, countryCode)
+  if (!originalPlans.length) return []
+  const plans = [...originalPlans]
+  for (const plan of settlementLookupPlans(query, countryCode)) {
+    if (!plans.some(existing => normalizeCitySearch(existing.name) === normalizeCitySearch(plan.name) && (!existing.countryCode || existing.countryCode === plan.countryCode))) plans.push(plan)
+  }
   const settled = await Promise.allSettled(plans.map(plan => lookup(plan.name, { country_code: plan.countryCode })))
   const results = settled.flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : [])
   if (!results.length && /[а-яё]/i.test(query)) {
