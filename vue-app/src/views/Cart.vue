@@ -466,8 +466,9 @@
           </div>
           
           </TransitionGroup>
-          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
-          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.<template v-if="checkoutGift"> + подарок</template></span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
+          <CheckoutGift v-for="gift in offers.gifts" :key="gift.ruleId" :gift="gift"/>
+          <p v-for="name in offers.unavailable" :key="name" role="status">{{ name }} · Подарок временно недоступен</p>
+          <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.<template v-if="offers.gifts.length"> + подарки ({{ offers.gifts.length }})</template></span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
           <div class="cart-actions">
             <button class="btn-clear" @click="clearCartItems">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -962,7 +963,8 @@
               </label>
             </div></div></div></template>
         <template #summary>
-          <CheckoutGift :gift="checkoutGift" :unavailable="checkoutGiftUnavailable"/>
+          <CheckoutGift v-for="gift in offers.gifts" :key="gift.ruleId" :gift="gift"/>
+          <p v-for="name in offers.unavailable" :key="name" role="status">{{ name }} · Подарок временно недоступен</p>
           <div class="cart__summary-financial">
 
           <div class="summary-items">
@@ -1000,6 +1002,7 @@
               <span>Списано баллов</span>
               <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
             </div>
+            <div v-for="(discount, i) in offers.discounts" :key="i" class="summary-row summary-row-discount"><span>{{ discount.name }}</span><span>−{{ discount.amount.toLocaleString('ru-RU') }} ₽</span></div>
             <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
               <span>Скидка по промокоду на товары</span>
               <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
@@ -1155,6 +1158,8 @@
           </div>
           
           </TransitionGroup>
+          <CheckoutGift v-for="gift in offers.gifts" :key="gift.ruleId" :gift="gift"/>
+          <p v-for="name in offers.unavailable" :key="name" role="status">{{ name }} · Подарок временно недоступен</p>
           <div class="checkout-cart-subtotal"><span>Всего: {{ cartStore.count }} шт.</span><strong>{{ cartStore.total.toLocaleString('ru-RU') }} ₽</strong></div>
           <div class="cart-actions">
             <button class="btn-clear" @click="clearCartItems">
@@ -1781,6 +1786,7 @@
               <span>Списано баллов</span>
               <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
             </div>
+            <div v-for="(discount, i) in offers.discounts" :key="i" class="summary-row summary-row-discount"><span>{{ discount.name }}</span><span>−{{ discount.amount.toLocaleString('ru-RU') }} ₽</span></div>
             <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
               <span>Скидка по промокоду на товары</span>
               <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
@@ -1861,6 +1867,7 @@
               <span>Списано баллов</span>
               <span>-{{ userPointsToUse.toLocaleString('ru-RU') }} ₽</span>
             </div>
+            <div v-for="(discount, i) in offers.discounts" :key="i" class="summary-row summary-row-discount"><span>{{ discount.name }}</span><span>−{{ discount.amount.toLocaleString('ru-RU') }} ₽</span></div>
             <div v-if="promoDiscountPreview > 0 && !isOrderAdditionMode" class="summary-row summary-row-discount">
               <span>Скидка по промокоду на товары</span>
               <span>-{{ promoDiscountPreview.toLocaleString() }} ₽</span>
@@ -1942,11 +1949,13 @@ useStickyCartColumn(cartColumnRef)
 let pickupSnapshot = null
 let checkoutReturnScroll = 0
 const cartStore = isCheckoutPreview ? createCheckoutPreviewCart() : useCartStore()
-const { gift: checkoutGift, unavailable: checkoutGiftUnavailable, refreshGift } = useCheckoutGift(
+const { offers, expectedOffers, refreshGift } = useCheckoutGift(
   computed(() => cartStore.items),
-  computed(() => !isCheckoutPreview && !isOrderAdditionMode.value && !isOrderAdditionRequested.value && cartStore.total > 0)
+  computed(() => !isCheckoutPreview && !isOrderAdditionMode.value && !isOrderAdditionRequested.value && cartStore.total > 0),
+  computed(() => cartStore.total - userPointsToUse.value - promoDiscountPreview.value - partnerBonusToUse.value),
+  computed(() => Boolean(validatedPromo.value))
 )
-const checkoutShippingWeight = computed(() => cartStore.totalWeight + (checkoutGift.value?.weight || 0))
+const checkoutShippingWeight = computed(() => cartStore.totalWeight + offers.value.gifts.reduce((sum, gift) => sum + gift.weight, 0))
 const productStore = useProductStore()
 const authStore = useAuthStore()
 const recommendedProducts = ref([])
@@ -3394,7 +3403,7 @@ async function onPickupSelect() {
         country_code: foundCityCountryCode.value
       },
       weight: safeWeight,
-      declared_value: Math.max(0, cartStore.total - userPointsToUse.value - promoDiscountPreview.value)
+      declared_value: Math.max(0, cartStore.total - userPointsToUse.value - promoDiscountPreview.value - offers.value.discount)
     })
     
     if (!selectionStillCurrent() || wizardQuoteAtRequest !== wizardCurrentQuoteKey.value) return false
@@ -3702,7 +3711,7 @@ const partnerBonusToUse = computed(() => {
 })
 
 const totalAfterPartnerBonus = computed(() => {
-  return Math.round(Math.max(0, totalWithPromo.value - partnerBonusToUse.value) * 100) / 100
+  return Math.round(Math.max(0, totalWithPromo.value - partnerBonusToUse.value - offers.value.discount) * 100) / 100
 })
 
 const totalAfterUserPoints = computed(() => totalAfterPartnerBonus.value)
@@ -4149,7 +4158,7 @@ async function placeOrder() {
     }
     
     const orderData = {
-      expectedPromotionGift: Boolean(checkoutGift.value),
+      expectedOffers: expectedOffers.value,
       items: cartStore.items.map(item => ({
         productId: item.id,
         quantity: item.quantity,
@@ -4464,7 +4473,7 @@ const wizardCartErrors = computed(() => {
   })
 })
 const wizardCartValid = computed(() => !wizardCartErrors.value.length)
-const wizardCurrentQuoteKey = computed(() => JSON.stringify([selectedPickupPoint.value?.code,foundCityCode.value,cartStore.total,checkoutShippingWeight.value,promoDiscountPreview.value,userPointsToUse.value]))
+const wizardCurrentQuoteKey = computed(() => JSON.stringify([selectedPickupPoint.value?.code,foundCityCode.value,cartStore.total,checkoutShippingWeight.value,offers.value.discount,promoDiscountPreview.value,userPointsToUse.value]))
 const wizardDeliveryReady = computed(() => {
   if (!isDeliverySelected.value || loadingDelivery.value || validatingCourierAddress.value) return false
   if (deliveryType.value === 'pvz') return deliveryPrice.value > 0 && wizardDeliveryQuote.value === wizardCurrentQuoteKey.value
@@ -4810,7 +4819,7 @@ watch(
 )
 
 watch(
-  [() => cartStore.total, () => checkoutShippingWeight.value, () => promoDiscountPreview.value, () => userPointsToUse.value],
+  [() => cartStore.total, () => checkoutShippingWeight.value, () => promoDiscountPreview.value, () => offers.value.discount, () => userPointsToUse.value],
   ([nextTotal, nextWeight, nextDiscount, nextPoints], [previousTotal, previousWeight, previousDiscount, previousPoints]) => {
     if (
       nextTotal === previousTotal &&

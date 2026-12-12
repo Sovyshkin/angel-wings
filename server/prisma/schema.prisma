@@ -849,3 +849,10 @@ model Dealer {
   @@index([isActive, city])
   @@map("dealers")
 }
+
+model OrderPromotion {
+  id     String @id
+  config String
+
+  @@map("order_promotions")
+}

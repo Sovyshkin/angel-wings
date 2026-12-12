@@ -38,6 +38,7 @@ export function sectionsForAdminRequest(url, method = 'GET') {
   if (path.startsWith('/api/admin/consultations')) return ['CONSULTATIONS', 'APPLICATIONS']
   if (path.startsWith('/api/admin/points')) return ['POINTS']
   if (path.startsWith('/api/admin/partners/payments')) return ['PAYOUTS']
+  if (path.startsWith('/api/admin/order-promotions')) return ['PROMO']
   if (path.startsWith('/api/admin/partners/promo-codes')) return ['PROMO']
   if (path.startsWith('/api/admin/partners/orders-export/')) return ['PARTNERS', 'ORDERS']
   if (path.startsWith('/api/admin/partners/partner-users') || path.startsWith('/api/admin/partners/commissions') || path.startsWith('/api/admin/partners/')) return ['PARTNERS']

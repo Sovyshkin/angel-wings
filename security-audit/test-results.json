@@ -1,0 +1,204 @@
+{
+  "database": "ephemeral synthetic SQLite; real database never opened",
+  "external_calls": "blocked; bank/email replaced with stubs",
+  "results": [
+    {
+      "id": "T01",
+      "description": "Anonymous and customer cannot read admin users",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T02",
+      "description": "Customer B cannot read customer A order",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T03",
+      "description": "Unowned order confidentiality",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-002",
+      "actual": "Customer B reads null-userId order contacts"
+    },
+    {
+      "id": "T04",
+      "description": "Unowned order payment synchronization isolation",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-002"
+    },
+    {
+      "id": "T05",
+      "description": "Unsigned webhook can mark unpaid order paid without bank",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-001",
+      "actual": "Unsigned request -> PAID; zero bank calls"
+    },
+    {
+      "id": "T06",
+      "description": "Duplicate paid events do not deduct stock twice",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T07",
+      "description": "Wrong bank amount is accepted as PAID on sync",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-003",
+      "actual": "Stub bank amount 0.01, order amount 1000 -> PAID"
+    },
+    {
+      "id": "T08",
+      "description": "Frontend-supplied payment amount cannot lower bill",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T09",
+      "description": "Checkout price is loaded from DB",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T10",
+      "description": "Inactive product cannot be ordered",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-006",
+      "actual": "active=false -> order accepted"
+    },
+    {
+      "id": "T11",
+      "description": "Invalid quantities are rejected",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T12",
+      "description": "Duplicate item lines bypass aggregate availability",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-006",
+      "actual": "Two lines of 60 accepted against stock below 100"
+    },
+    {
+      "id": "T13",
+      "description": "Password change revokes old JWT",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-004"
+    },
+    {
+      "id": "T14",
+      "description": "Role demotion takes effect on existing token",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T15",
+      "description": "Observer cannot change state",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T16",
+      "description": "Header and extension spoofing upload",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-012",
+      "actual": "Non-image bytes accepted as PNG; harness uses exact project multer"
+    },
+    {
+      "id": "T17",
+      "description": "HTML upload extension is blocked",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T18",
+      "description": "Telegram HMAC, duplicate fields and expiry",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T19",
+      "description": "Ledger permits negative payout creation by PAYOUTS staff",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-007",
+      "actual": "Negative PAID payout generates positive available balance"
+    },
+    {
+      "id": "T20",
+      "description": "Concurrent payout requests reserve balance atomically",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-005",
+      "actual": {
+        "accepted": 5,
+        "reserved": 5000,
+        "earned": 1000
+      }
+    },
+    {
+      "id": "T21",
+      "description": "Public status route has no auth and invokes bank",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-008"
+    },
+    {
+      "id": "T22",
+      "description": "Logout/revoke route exists",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-004"
+    },
+    {
+      "id": "T23",
+      "description": "Staff with BLOG cannot view admin users",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T24",
+      "description": "Delivery fee submitted by client changes site-paid total",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-009",
+      "actual": "Arbitrary delivery price 1 accepted into site-paid total"
+    },
+    {
+      "id": "T25",
+      "description": "Refund bank event removes PAID state",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-010",
+      "actual": "REFUNDED event leaves PAID"
+    },
+    {
+      "id": "T26",
+      "description": "APPLICATIONS staff cannot demote ADMIN through approval",
+      "result": "OBSERVED",
+      "security": "FAIL",
+      "finding": "AW-SEC-011",
+      "actual": "APPLICATIONS-only staff demotes ADMIN; response includes user.password"
+    },
+    {
+      "id": "T27",
+      "description": "Token purpose prevents challenge token API access",
+      "result": "OBSERVED",
+      "security": "PASS"
+    },
+    {
+      "id": "T28",
+      "description": "Deleted account loses existing JWT access",
+      "result": "OBSERVED",
+      "security": "PASS"
+    }
+  ]
+}

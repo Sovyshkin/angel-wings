@@ -40,6 +40,7 @@ const routes = [
       { path: 'partners/:id', name: 'PartnerDetail', component: () => import('../views/PartnerDetail.vue') },
       { path: 'partner-payouts', name: 'PartnerPayouts', component: () => import('../views/PartnerPayouts.vue') },
       { path: 'dealers', name: 'AdminDealers', component: () => import('../views/Dealers.vue') },
+      { path: 'promotions', name: 'Promotions', component: () => import('../views/Promotions.vue') },
       { path: 'promo-codes', name: 'PromoCodes', component: () => import('../views/PromoCodes.vue') },
       { path: 'email-campaigns', name: 'EmailCampaigns', component: () => import('../views/EmailCampaigns.vue') },
       { path: 'cdek', name: 'Cdek', component: () => import('../views/Cdek.vue') }
@@ -67,7 +68,7 @@ const sectionForPath = path => {
   if (path.startsWith('/partner-payouts')) return 'PAYOUTS'
   if (path.startsWith('/partners')) return 'PARTNERS'
   if (path.startsWith('/dealers')) return 'DEALERS'
-  if (path.startsWith('/promo-codes')) return 'PROMO'
+  if (path.startsWith('/promotions') || path.startsWith('/promo-codes')) return 'PROMO'
   if (path.startsWith('/email-campaigns')) return 'EMAIL'
   if (path.startsWith('/cdek')) return 'CDEK'
   return 'DASHBOARD'

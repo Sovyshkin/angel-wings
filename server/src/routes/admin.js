@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { claimDecemberGift } from '../services/decemberGift.js'
+import { claimOffers, adminOffers, saveRule } from '../services/orderPromotions.js'
 import bcrypt from 'bcryptjs'
 import crypto from 'node:crypto'
 import { readFile, unlink } from 'node:fs/promises'
@@ -38,6 +38,17 @@ const router = Router()
 const prisma = new PrismaClient()
 const ALLOWED_USER_ROLES = ['USER', 'ADMIN', 'OBSERVER', 'PARTNER']
 const ADMIN_PASSWORD_LENGTH = 18
+
+router.get('/order-promotions', authenticate, requireAdmin, async (req, res, next) => {
+  try { res.set('Cache-Control', 'no-store').json(await adminOffers(prisma)) }
+  catch (error) { next(error) }
+})
+async function writePromotion(req, res, next) {
+  try { res.json(await prisma.$transaction(tx => saveRule(tx, req.body, req.params.id))) }
+  catch (error) { next(error) }
+}
+router.post('/order-promotions', authenticate, requireAdmin, writePromotion)
+router.put('/order-promotions/:id', authenticate, requireAdmin, writePromotion)
 const MANUAL_PAYMENT_TYPES = ['cash', 'bank_transfer', 'external_card', 'external_sbp', 'cash_on_delivery', 'prepaid', 'discount', 'no_payment', 'other']
 
 async function isAssignableRole(role) {
@@ -1350,7 +1361,8 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
         if (Math.round(partnerBonusAmount * 100) > remainingCents) throw Object.assign(new Error('Партнёрские баллы превышают оставшуюся сумму заказа'), { status: 400 })
         spendingPartnerId = buyerPartner.id
       }
-      const totalDiscountAmount = Math.round((promo.discountAmount + userPointsUsed + partnerBonusAmount) * 100) / 100
+      const offers = await claimOffers(tx, normalizedItems, subtotal - promo.discountAmount - userPointsUsed - partnerBonusAmount, Boolean(promo.promoCode), req.body)
+      const totalDiscountAmount = Math.round((promo.discountAmount + userPointsUsed + partnerBonusAmount + offers.discount) * 100) / 100
       const total = Math.round((subtotal + siteDelivery - totalDiscountAmount) * 100) / 100
       if (total <= 0 && !String(req.body.notes || '').trim()) throw Object.assign(new Error('Укажите, почему сумма ручного заказа равна 0 ₽'), { status: 400 })
       if (effectivePartnerId && !activeBindingId && !activeHistorical) {
@@ -1361,7 +1373,6 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
       }
       await claimManualOrderPromo(tx, promo.promoCode, userId)
       const manualOrderItems = normalizedItems.map(item => ({ ...item, stockDeductedQuantity: 0, dosageStockDeducted: 0 }))
-      const gift = await claimDecemberGift(tx, manualOrderItems, { expected: req.body.expectedPromotionGift === true })
       const created = await tx.order.create({
         data: {
           origin: 'ADMIN_MANUAL', userId, partnerId: effectivePartnerId, promoCodeId: promo.promoCode?.id || null,
@@ -1375,7 +1386,7 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
           deliveryCity: isSelfPickup ? null : String(req.body.deliveryCity || '').trim() || null,
           deliveryPickupPoint,
           deliveryPickupName: isSelfPickup ? null : String(req.body.deliveryPickupName || '').trim() || null,
-          items: { create: gift ? [...manualOrderItems, gift] : manualOrderItems }
+          items: { create: [...manualOrderItems, ...offers.gifts] }
         }
       })
       if (partnerBonusAmount > 0) await tx.partnerPayment.create({ data: {

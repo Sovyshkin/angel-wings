@@ -8,14 +8,14 @@ import { stripInternalProductFields, publicProductSpecs } from '../utils/publicP
 import { isRecommendationAvailable, parseRecommendationIds, publicRecommendationProduct, RECOMMENDATION_LIMIT, saveProductRecommendations } from '../utils/productRecommendations.js'
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from '../utils/searchText.js'
 import { recordPriceChange } from '../utils/productPriceHistory.js'
-import { getDecemberGiftOffer } from '../services/decemberGift.js'
+import { checkoutOffers } from '../services/orderPromotions.js'
 
 const router = Router()
 const prisma = new PrismaClient()
 
 router.get('/checkout-gift', async (req, res, next) => {
   try {
-    res.set('Cache-Control', 'no-store').json(await getDecemberGiftOffer(prisma))
+    res.set('Cache-Control', 'no-store').json(await checkoutOffers(prisma))
   } catch (error) { next(error) }
 })
 

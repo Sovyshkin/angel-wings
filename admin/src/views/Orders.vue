@@ -406,8 +406,8 @@
               <button type="button" class="edit-remove" :disabled="manualDraft.items.length === 1" :aria-label="`Удалить товар ${index + 1}`" @click="manualDraft.items.splice(index, 1)"><span aria-hidden="true">×</span><span class="edit-remove-text" aria-hidden="true">Удалить товар</span></button>
             </div>
             <button type="button" class="btn btn-secondary manual-add-item" :disabled="!manualProducts.length" @click="addManualItem">+ Добавить товар</button>
-            <p v-if="manualPromotionGift" class="edit-notice" role="status">Подарок к заказу: {{ manualPromotionGift.title }} · 1 упаковка (100 шт.) · 0 ₽. Добавится автоматически отдельной позицией, платные иглы сохранятся.</p>
-            <p v-else-if="manualGiftOffer?.state === 'active' && manualDraftSubtotal > 0" class="edit-notice">Подарочные иглы сейчас недоступны. Заказ будет создан без подарка.</p>
+            <p v-for="gift in manualOffers.gifts" :key="gift.ruleId" class="edit-notice">Подарок · {{ gift.title }} {{ gift.dosage }} · 1 шт. · 0 ₽</p>
+            <p v-for="name in manualOffers.unavailable" :key="name" class="edit-notice">{{ name }} · Подарок недоступен</p>
           </section>
 
           <section class="manual-order-section">
@@ -517,7 +517,7 @@
 
           <p v-if="manualError" class="edit-error" role="alert">{{ manualError }}</p>
           <div class="manual-order-footer">
-            <div><small>Итого по заказу</small><strong>{{ formatPrice(manualDraftTotal) }}</strong><span v-if="manualAppliedPromo?.discountAmount">Промокод: −{{ formatPrice(manualAppliedPromo.discountAmount) }}</span><span v-if="Number(manualDraft.userPointsUsed) > 0">Баллы: −{{ formatPrice(manualDraft.userPointsUsed) }}</span><span v-if="Number(manualDraft.partnerBonusAmount) > 0">Партнёрские баллы: −{{ formatPrice(manualDraft.partnerBonusAmount) }}</span><span v-if="manualDeliveryMode === 'cdek'">Без оплаты доставки СДЭК</span><span v-else-if="manualDeliveryMode === 'self_pickup'">Самовывоз · бесплатно</span></div>
+            <div><small>Итого по заказу</small><strong>{{ formatPrice(manualDraftTotal) }}</strong><span v-if="manualOffers.discount">Акции: −{{ formatPrice(manualOffers.discount) }}</span><span v-if="manualAppliedPromo?.discountAmount">Промокод: −{{ formatPrice(manualAppliedPromo.discountAmount) }}</span><span v-if="Number(manualDraft.userPointsUsed) > 0">Баллы: −{{ formatPrice(manualDraft.userPointsUsed) }}</span><span v-if="Number(manualDraft.partnerBonusAmount) > 0">Партнёрские баллы: −{{ formatPrice(manualDraft.partnerBonusAmount) }}</span><span v-if="manualDeliveryMode === 'cdek'">Без оплаты доставки СДЭК</span><span v-else-if="manualDeliveryMode === 'self_pickup'">Самовывоз · бесплатно</span></div>
             <div class="manual-order-footer__actions"><button type="button" class="btn btn-secondary" @click="closeManualOrder">Отмена</button><button type="submit" class="btn btn-primary" :disabled="manualSaving || manualCdekCalculating || manualPointsLoading || !manualDraft.items.length">{{ manualSaving ? 'Создаём…' : 'Создать заказ' }}</button></div>
           </div>
         </form>
@@ -871,6 +871,8 @@
 </template>
 
 <script setup>
+import { calculateOffers, offerSummary } from '../../../server/src/utils/checkoutRules.js'
+
 import { ref, computed, nextTick, onMounted, onUnmounted, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
@@ -1010,13 +1012,11 @@ function normalizeItemPrice(item) {
 
 const manualDraftSubtotal = computed(() => manualDraft.value.items.reduce((sum, item) => sum + (Number(item.quantity) || 0) * (parseItemPrice(item.price) || 0), 0))
 const manualGiftOffer = ref(null)
-const manualPromotionGift = computed(() => {
-  const product = manualGiftOffer.value?.product
-  const needles = manualDraft.value.items.filter(item => Number(item.productId) === product?.id)
-  if (needles.some(item => parseItemPrice(item.price) === 0)) return null
-  const count = needles.reduce((sum, item) => sum + Number(item.quantity || 0), 0)
-  return manualGiftOffer.value?.state === 'active' && manualDraftSubtotal.value > 0 && product?.stock > count ? product : null
-})
+const manualOffers = computed(() => calculateOffers(manualGiftOffer.value?.rules || [],
+  manualDraft.value.items.map(i => ({ ...i, price: parseItemPrice(i.price) })),
+  manualDraftSubtotal.value - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(manualDraft.value.userPointsUsed || 0) - Number(manualDraft.value.partnerBonusAmount || 0),
+  Boolean(manualAppliedPromo.value)))
+const manualGiftWeight = computed(() => manualOffers.value.gifts.reduce((n, g) => n + g.weight, 0))
 watch(showManualOrder, (open, _previous, onCleanup) => {
   if (!open) return
   let disposed = false
@@ -1039,7 +1039,7 @@ const manualPartnerPointsMax = computed(() => {
 })
 const manualDraftTotal = computed(() => {
   const draft = manualDraft.value
-  return Math.round(Math.max(0, manualDraftSubtotal.value + (draft.deliveryTariffCode || draft.deliveryPickupPoint ? 0 : (Number(draft.deliveryPrice) || 0)) - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(draft.userPointsUsed || 0) - Number(draft.partnerBonusAmount || 0)) * 100) / 100
+  return Math.round(Math.max(0, manualDraftSubtotal.value + (draft.deliveryTariffCode || draft.deliveryPickupPoint ? 0 : (Number(draft.deliveryPrice) || 0)) - Number(manualAppliedPromo.value?.discountAmount || 0) - Number(draft.userPointsUsed || 0) - Number(draft.partnerBonusAmount || 0) - manualOffers.value.discount) * 100) / 100
 })
 const editingOrder = ref(false)
 const savingOrder = ref(false)
@@ -1296,7 +1296,7 @@ function manualCdekCurrentQuoteKey() {
   return JSON.stringify({
     city: manualSelectedCity.value?.code,
     point: manualSelectedPoint.value?.code,
-    giftWeight: manualPromotionGift.value?.weight || 0,
+    giftWeight: manualGiftWeight.value, discount: manualOffers.value.discount,
     items: manualDraft.value.items.map(item => [item.productId, item.quantity, item.price])
   })
 }
@@ -1332,8 +1332,8 @@ async function calculateManualCdekPrice() {
         country: manualSelectedCity.value.country || manualSelectedCity.value.country_name || '',
         country_code: manualSelectedCity.value.country_code || manualSelectedCity.value.countryCode || ''
       },
-      weight: Math.max(1, Math.round(weight + (manualPromotionGift.value?.weight || 0))),
-      declared_value: Math.max(0, subtotal)
+      weight: Math.max(1, Math.round(weight + (manualGiftWeight.value))),
+      declared_value: Math.max(0, subtotal - manualOffers.value.discount)
     })
     if (requestId !== manualQuoteRequestId || quoteKey !== manualCdekCurrentQuoteKey()) return false
     const price = Number(data?.total_sum ?? data?.total_price ?? data?.delivery_sum)
@@ -1497,7 +1497,7 @@ async function createManualOrder() {
   }
   manualSaving.value = true
   try {
-    const payload = { ...manualDraft.value, expectedPromotionGift: Boolean(manualPromotionGift.value), deliveryMode: manualDeliveryMode.value, items: manualDraft.value.items.map(({ productId, dosage, quantity, price }) => ({ productId, dosage, quantity, price: parseItemPrice(price) })) }
+    const payload = { ...manualDraft.value, expectedOffers: manualGiftOffer.value?.rules ? offerSummary(manualOffers.value) : undefined, deliveryMode: manualDeliveryMode.value, items: manualDraft.value.items.map(({ productId, dosage, quantity, price }) => ({ productId, dosage, quantity, price: parseItemPrice(price) })) }
     delete payload.partnerId
     if (manualDraft.value.partnerId) payload.partnerId = Number(manualDraft.value.partnerId)
     await axios.post(`${API_URL}/orders`, payload)

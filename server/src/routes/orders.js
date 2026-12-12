@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { claimDecemberGift } from '../services/decemberGift.js'
+import { claimOffers } from '../services/orderPromotions.js'
 import { PrismaClient } from '@prisma/client'
 import { authenticate, requireAdmin } from '../middleware/auth.js'
 import cdek from '../services/cdek.js'
@@ -895,11 +895,6 @@ router.post('/', authenticate, async (req, res, next) => {
         throw createClientError('Баллы нельзя списать на этот заказ')
       }
       const promoDiscountAmount = calculatePromoDiscount(itemsSubtotal, appliedPromoCode, userPointsUsed)
-      if (isCdekDelivery && Number.isFinite(submittedCdekBasePrice)) {
-        const declaredValueAfterPromo = Math.max(0, itemsSubtotal - userPointsUsed - promoDiscountAmount)
-        cdekInsurancePrice = Math.round(declaredValueAfterPromo * 0.0075 * 100) / 100
-        deliveryPrice = Math.round((Math.max(0, submittedCdekBasePrice) + cdekInsurancePrice) * 100) / 100
-      }
       const subtotalAfterPromo = Math.round(Math.max(0, itemsSubtotal + sitePaidDeliveryPrice - userPointsUsed - promoDiscountAmount) * 100) / 100
 
       if (requestedPartnerBonusAmount > 0) {
@@ -929,9 +924,14 @@ router.post('/', authenticate, async (req, res, next) => {
         }
       }
 
-      const totalDiscountAmount = promoDiscountAmount + partnerBonusUsed + userPointsUsed
+      const offers = await claimOffers(tx, orderItems, itemsSubtotal - promoDiscountAmount - partnerBonusUsed - userPointsUsed, Boolean(appliedPromoCode), req.body)
+      const totalDiscountAmount = Math.round((promoDiscountAmount + partnerBonusUsed + userPointsUsed + offers.discount) * 100) / 100
+      if (isCdekDelivery && Number.isFinite(submittedCdekBasePrice)) {
+        const declaredValueAfterPromo = Math.max(0, itemsSubtotal - userPointsUsed - promoDiscountAmount - offers.discount)
+        cdekInsurancePrice = Math.round(declaredValueAfterPromo * 0.0075 * 100) / 100
+        deliveryPrice = Math.round((Math.max(0, submittedCdekBasePrice) + cdekInsurancePrice) * 100) / 100
+      }
       const finalOrderTotal = Math.round(Math.max(0, itemsSubtotal + sitePaidDeliveryPrice - totalDiscountAmount) * 100) / 100
-      const gift = await claimDecemberGift(tx, orderItems, { expected: req.body.expectedPromotionGift === true })
       const orderCreateData = {
         customerName,
         customerEmail: normalizedCustomerEmail,
@@ -959,7 +959,7 @@ router.post('/', authenticate, async (req, res, next) => {
         deliveryPickupPoint: isInternalMoscowCourier ? null : delivery?.pickup_point,
         deliveryPickupName: isInternalMoscowCourier ? (validatedCourierAddress || delivery?.address || shippingAddress || null) : delivery?.pickup_point_name,
         items: {
-          create: gift ? [...orderItems, gift] : orderItems
+          create: [...orderItems, ...offers.gifts]
         }
       }
 

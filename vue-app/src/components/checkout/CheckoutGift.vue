@@ -1,13 +1,12 @@
 <template>
   <div v-if="gift" class="checkout-gift" role="status">
     <img v-if="gift.image" :src="gift.image" alt="" width="56" height="56">
-    <div><strong>Подарок к заказу</strong><span>{{ gift.title }} · 1 упаковка (100 шт.)</span><small>7–31 декабря · Добавляется автоматически</small></div>
+    <div><strong>{{ gift.name }}</strong><span>{{ gift.title }} · {{ gift.dosage || (gift.id === 169 ? '1 упаковка (100 шт.)' : '1 шт.') }}</span><small>Добавляется автоматически</small></div>
     <b>0 ₽</b>
   </div>
-  <p v-else-if="unavailable" class="checkout-gift-unavailable" role="status">Подарочные иглы закончились или временно недоступны. Заказ можно оформить без подарка.</p>
 </template>
 <script setup>
-defineProps({ gift: Object, unavailable: Boolean })
+defineProps({ gift: Object })
 </script>
 <style scoped>
 .checkout-gift { display:flex; align-items:center; gap:14px; padding:16px; margin:16px 0; border:1px solid var(--accent); border-radius:14px; background:var(--accent-dim); color:var(--text-primary); }
