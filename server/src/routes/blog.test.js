@@ -113,6 +113,10 @@ test('blog API protects drafts, sanitizes HTML and serves SEO', async () => {
     assert.deepEqual(report.depth, [1, 1, 1, 0])
     assert.equal(report.categories.find(item => item.id === category.id)?.views, 2)
     assert.equal(report.daily.at(-1).views, 2)
+    assert.equal(report.daily.at(-1).sessions, 1)
+    assert.equal(report.daily.at(-1).averageMs, 12000)
+    assert.equal(report.daily.at(-1).averageActiveMs, 8000)
+    assert.equal(report.daily[0].averageMs, null)
     const previousVisit = { ...visit, visitId: crypto.randomUUID(), startedMs: BigInt(Date.now() - 8 * 86400000) }
     const { recordBlogVisit } = await import('../services/blogStatistics.js')
     await recordBlogVisit(prisma, previousVisit, Number(previousVisit.startedMs))

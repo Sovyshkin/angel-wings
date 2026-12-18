@@ -33,39 +33,76 @@
       </div>
       <p class="stats-caption">Сравнение с {{ date(report.period.previousStart) }} — {{ date(report.period.previousEnd) }}.</p>
 
-      <div v-if="report.current.sessions" class="stats-grid">
-        <section class="stats-panel" aria-label="Просмотры по дням">
-          <h3>Просмотры по дням</h3>
-          <div class="stats-chart">
-            <button v-for="point in report.daily" :key="point.date" type="button" class="stats-bar"
-              :class="{ selected: selectedDay?.date === point.date, untracked: point.date < report.recordedSince }" :style="{ '--height': (point.views / chartMax * 100) + '%' }"
-              :aria-label="dayLabel(point)" :title="dayLabel(point)" @click="selectedDay = point" @focus="selectedDay = point">
-              <span></span>
-            </button>
+      <div class="stats-grid">
+        <section class="stats-panel">
+          <div class="stats-header">
+            <h3>Динамика по дням</h3>
+            <select v-model="series" class="input chart-select" aria-label="Показатель графика">
+              <option value="views">Просмотры статей</option>
+              <option value="readers">Уникальные читатели</option>
+              <option value="sessions" :disabled="!dailySessionsAvailable">Посещения блога</option>
+              <option value="averageMs" :disabled="!dailyTimeAvailable">Среднее время чтения</option>
+            </select>
           </div>
-          <div class="chart-dates"><span>{{ date(report.period.start, false) }}</span><span>{{ date(report.period.end, false) }}</span></div>
-          <p v-if="selectedDay" class="stats-caption">{{ dayLabel(selectedDay) }}</p>
+          <div v-if="chartPoints.length">
+            <p v-if="series === 'averageMs'" class="chart-legend">
+              <span><i></i>Время на статье</span><span><i></i>Активное чтение</span>
+            </p>
+            <div class="chart-body" :key="series + report.period.start">
+              <div class="chart-scale" aria-hidden="true">
+                <span v-for="tick in chartTicks" :key="tick">{{ series === 'averageMs' ? duration(tick * 1000) : number(tick) }}</span>
+              </div>
+              <div class="chart-plot">
+                <div class="stats-chart">
+                  <button v-for="point in report.daily" :key="point.date" type="button" class="stats-bar"
+                    :class="{ selected: focusedDay?.date === point.date, untracked: chartValue(point) == null, zero: chartValue(point) === 0 }"
+                    :aria-label="dayLabel(point)" :title="dayLabel(point)"
+                    @mouseenter="selectedDay = point" @focus="selectedDay = point" @click="selectedDay = point">
+                    <span :style="{ '--size': barSize(chartValue(point)) }"></span>
+                    <span v-if="series === 'averageMs' && point.averageActiveMs != null" class="bar-active"
+                      :style="{ '--size': barSize(point.averageActiveMs / 1000) }"></span>
+                  </button>
+                </div>
+                <div class="chart-dates"><span>{{ date(report.period.start, false) }}</span><span>{{ date(report.period.end, false) }}</span></div>
+              </div>
+            </div>
+            <p v-if="focusedDay" class="stats-caption">{{ dayLabel(focusedDay) }}</p>
+          </div>
+          <p v-else class="chart-empty">{{ series === 'averageMs' ? 'За период ещё нет замеров времени чтения.' : 'За период ещё нет данных для графика.' }}</p>
         </section>
+
         <section class="stats-panel">
           <h3>Глубина прокрутки</h3>
-          <p class="stats-caption">Доля просмотров, достигших указанной части статьи.</p>
-          <div v-for="(count, i) in report.depth" :key="i" class="stats-depth">
-            <span>{{ (i + 1) * 25 }}%</span>
-            <progress :value="count" :max="report.current.views || 1" :aria-label="'Достигли ' + (i + 1) * 25 + '% статьи'"></progress>
-            <strong>{{ ratio(count, report.current.views) }}</strong>
-          </div>
+          <p v-if="!report.current.views" class="chart-empty">Появится после первых просмотров статей.</p>
+          <template v-else>
+            <p class="stats-caption">Доля просмотров, достигших указанной части статьи.</p>
+            <div v-for="(count, i) in report.depth" :key="i" class="stats-depth">
+              <span>{{ (i + 1) * 25 }}%</span>
+              <div class="chart-track" role="meter" :aria-label="'Достигли ' + (i + 1) * 25 + '% статьи'"
+                :aria-valuenow="count" :aria-valuemax="report.current.views" :aria-valuetext="ratio(count, report.current.views)">
+                <span :style="{ '--size': count / report.current.views * 100 + '%' }"></span>
+              </div>
+              <strong>{{ ratio(count, report.current.views) }}</strong>
+            </div>
+          </template>
         </section>
       </div>
 
-      <section v-if="report.categories.length" class="stats-panel">
-        <h3>Популярные категории</h3>
-        <ul class="stats-categories">
-          <li v-for="category in report.categories.slice(0, 8)" :key="category.id">
-            <span>{{ category.name }}</span><strong>{{ number(category.views) }}</strong>
-          </li>
-        </ul>
-        <p class="stats-caption">Просмотр учитывается в каждой категории статьи.</p>
-      </section>
+      <div class="stats-grid stats-rankings">
+        <section v-for="ranking in rankings" :key="ranking.title" class="stats-panel">
+          <h3>{{ ranking.title }}</h3>
+          <p v-if="!ranking.items.length" class="chart-empty">За этот период данных пока нет.</p>
+          <template v-else>
+            <ol class="chart-ranking">
+              <li v-for="item in ranking.items" :key="item.id">
+                <div><span>{{ item.label }}</span><strong>{{ number(item.views) }}</strong></div>
+                <div class="chart-track" aria-hidden="true"><span :style="{ '--size': (item.views / ranking.items[0].views * 100) + '%' }"></span></div>
+              </li>
+            </ol>
+            <p class="stats-caption">{{ ranking.note }}</p>
+          </template>
+        </section>
+      </div>
 
       <section v-if="report.articles.length" class="stats-panel stats-articles">
         <div class="stats-header">
@@ -112,6 +149,7 @@ const loading = ref(false)
 const error = ref('')
 const search = ref('')
 const selectedDay = ref(null)
+const series = ref('views')
 let controller
 const levels = [25, 50, 75, 100]
 const number = value => new Intl.NumberFormat('ru-RU').format(value)
@@ -148,13 +186,46 @@ function deltaClass(key) {
   if (change(key).startsWith('−')) return 'down'
   return ''
 }
-const chartMax = computed(() => Math.max(1, ...report.value.daily.map(point => point.views)))
+const dailySessionsAvailable = computed(() => report.value?.daily.some(point => 'sessions' in point))
+const dailyTimeAvailable = computed(() => report.value?.daily.some(point => 'averageMs' in point))
+function chartValue(point) {
+  if (!report.value?.recordedSince || point.date < report.value.recordedSince) return null
+  const value = point[series.value]
+  return value == null ? null : series.value === 'averageMs' ? value / 1000 : value
+}
+const chartPoints = computed(() => report.value?.daily.filter(point => chartValue(point) != null) ?? [])
+const focusedDay = computed(() => selectedDay.value ?? chartPoints.value.at(-1))
+const chartStep = computed(() => {
+  const max = Math.max(0, ...chartPoints.value.map(chartValue))
+  const rough = Math.max(1, max / 4)
+  const scale = 10 ** Math.floor(Math.log10(rough))
+  return ([1, 2, 5, 10].find(step => step * scale >= rough) ?? 10) * scale
+})
+const chartTicks = computed(() => [4, 3, 2, 1, 0].map(tick => tick * chartStep.value))
+const barSize = value => ((value ?? 0) / (chartStep.value * 4) * 100) + '%'
+const rankings = computed(() => [
+  {
+    title: 'Популярные статьи', note: 'Первые 5 статей по просмотрам.',
+    items: report.value.articles.filter(article => article.views > 0).slice(0, 5)
+      .map(article => ({ ...article, label: article.title || 'Статья №' + article.id }))
+  },
+  {
+    title: 'Популярные категории', note: 'Просмотр учитывается в каждой категории статьи.',
+    items: report.value.categories.slice(0, 5).map(category => ({ ...category, label: category.name }))
+  }
+])
 const articles = computed(() => report.value.articles.filter(article => (article.title || '').toLocaleLowerCase('ru').includes(search.value.toLocaleLowerCase('ru'))))
 function dayLabel(point) {
   const label = date(point.date, false)
   if (point.date < report.value.recordedSince) return label + ' · Сбор ещё не начался'
-  return label + ' · Просмотры ' + number(point.views) + ' · Читатели ' + number(point.readers)
+  if (series.value === 'averageMs') {
+    return point.averageMs == null ? label + ' · Нет замеров' :
+      label + ' · Среднее время ' + duration(point.averageMs) + ' · Активное ' + duration(point.averageActiveMs)
+  }
+  const metric = metrics.find(item => item.key === series.value)
+  return label + ' · ' + metric.label + ' ' + number(point[series.value])
 }
+watch(series, () => { selectedDay.value = null })
 async function load() {
   controller?.abort()
   const request = new AbortController()
@@ -165,7 +236,11 @@ async function load() {
   selectedDay.value = null
   try {
     const { data } = await axios.get('/api/blog/admin/statistics', { params: { days: days.value }, signal: request.signal })
-    if (!request.signal.aborted) report.value = data
+    if (!request.signal.aborted) {
+      report.value = data
+      if ((series.value === 'sessions' && !dailySessionsAvailable.value) ||
+          (series.value === 'averageMs' && !dailyTimeAvailable.value)) series.value = 'views'
+    }
   } catch {
     if (!request.signal.aborted) error.value = 'Не удалось загрузить статистику блога.'
   } finally {
@@ -192,18 +267,35 @@ onBeforeUnmount(() => controller?.abort())
 .stats-kpis .up { color: var(--success); }
 .stats-kpis .down { color: var(--danger); }
 .stats-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(225px, 1fr); gap: 14px; }
-.stats-chart { display: flex; align-items: stretch; height: 110px; gap: 2px; margin: 15px 0 6px; border-bottom: 1px solid var(--border); }
+.chart-select { width: auto; max-width: 100%; }
+.chart-body { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px; margin-top: 20px; }
+.chart-scale { display: flex; flex-direction: column; justify-content: space-between; height: 153px; font-size: 11px; color: var(--text-secondary); }
+.stats-chart { display: flex; align-items: stretch; height: 144px; gap: 2px; margin: 6px 0; border-bottom: 1px solid var(--border); background: repeating-linear-gradient(to top, transparent 0 calc(25% - 1px), var(--border) calc(25% - 1px) 25%); }
 .stats-bar { position: relative; flex: 1 1 0; min-width: 0; border: 0; padding: 0; background: transparent; cursor: pointer; }
-.stats-bar span { position: absolute; inset: auto 0 0; height: max(2px, var(--height)); border-radius: 3px 3px 0 0; background: var(--accent); opacity: .55; }
+.stats-bar span { position: absolute; inset: auto 0 0; height: var(--size); border-radius: 3px 3px 0 0; background: var(--accent); opacity: .67; transform-origin: bottom; animation: chart-rise .45s cubic-bezier(.2,.8,.2,1) both; }
+.stats-bar .bar-active { background: var(--text-primary); opacity: .8; }
 .stats-bar.untracked span { visibility: hidden; }
+.stats-bar.zero span { height: 2px; opacity: .4; }
+.stats-bar:hover, .stats-bar.selected, .stats-bar:focus-visible { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .stats-bar:hover span, .stats-bar.selected span, .stats-bar:focus-visible span { opacity: 1; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; }
+.chart-legend span { display: inline-flex; gap: 6px; align-items: center; }
+.chart-legend i { width: 9px; height: 9px; border-radius: 2px; background: var(--accent); }
+.chart-legend span + span i { background: var(--text-primary); }
 .chart-dates { display: flex; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
+.stats-panel .chart-empty { display: grid; min-height: 100px; place-content: center; padding: 10px; text-align: center; margin-top: 14px; border: 1px dashed var(--border); border-radius: 9px; font-size: 13px; }
 .stats-depth { display: grid; grid-template-columns: 35px minmax(0, 1fr) 42px; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; }
-.stats-depth progress { width: 100%; accent-color: var(--accent); }
 .stats-depth strong { text-align: right; }
-.stats-categories { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 12px 0; list-style: none; }
-.stats-categories li { display: flex; gap: 12px; align-items: center; border: 1px solid var(--border); border-radius: 9px; padding: 8px 12px; }
-.stats-categories strong { color: var(--accent); font-variant-numeric: tabular-nums; }
+.chart-track { height: 7px; border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.chart-track span { display: block; width: var(--size); height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left center; animation: chart-fill .48s cubic-bezier(.2,.8,.2,1) both; }
+.stats-rankings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.chart-ranking { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 12px; }
+.chart-ranking li > div:first-child { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 5px; font-size: 13px; }
+.chart-ranking li span { overflow-wrap: anywhere; }
+.chart-ranking strong { font-variant-numeric: tabular-nums; }
+@keyframes chart-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes chart-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) { .stats-bar span, .chart-track span { animation: none; } }
 .stats-table { margin-top: 12px; overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
 th, td { padding: 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }

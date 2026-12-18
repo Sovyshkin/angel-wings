@@ -64,10 +64,20 @@ export async function blogStatistics(db, days, now = Date.now()) {
     await totals(tx, start, end),
     await totals(tx, start - days * day, start),
     await tx.$queryRaw`
-      SELECT CAST((started_ms - ${start}) / ${day} AS INTEGER) AS bucket,
-             COUNT(CASE WHEN post_id IS NOT NULL THEN 1 END) AS views,
-             COUNT(DISTINCT reader_id) AS readers
-      FROM blog_visits WHERE started_ms >= ${start} AND started_ms < ${end} GROUP BY bucket
+      WITH daily_visits AS (
+        SELECT CAST((started_ms - ${start}) / ${day} AS INTEGER) AS bucket,
+               post_id, reader_id, session_id, visible_ms, active_ms
+        FROM blog_visits WHERE started_ms >= ${start} AND started_ms < ${end}
+      ), daily_sessions AS (
+        SELECT bucket, COUNT(*) AS sessions FROM (
+          SELECT DISTINCT bucket, reader_id, session_id FROM daily_visits
+        ) GROUP BY bucket
+      )
+      SELECT v.bucket, s.sessions,
+             COUNT(v.post_id) AS views, COUNT(DISTINCT v.reader_id) AS readers,
+             AVG(CASE WHEN v.post_id IS NOT NULL AND v.visible_ms > 0 THEN v.visible_ms END) AS averageMs,
+             AVG(CASE WHEN v.post_id IS NOT NULL AND v.visible_ms > 0 THEN v.active_ms END) AS averageActiveMs
+      FROM daily_visits v JOIN daily_sessions s ON s.bucket = v.bucket GROUP BY v.bucket, s.sessions
     `,
     await tx.$queryRaw`
       WITH article_views AS (
@@ -111,7 +121,12 @@ export async function blogStatistics(db, days, now = Date.now()) {
     recordedSince: first[0].first == null ? null : dateLabel(Number(first[0].first)),
     period: { start: dateLabel(start), end: dateLabel(end - day), previousStart: dateLabel(start - days * day), previousEnd: dateLabel(start - day) },
     daily: Array.from({ length: days }, (_, index) => ({
-      date: dateLabel(start + index * day), views: counts.get(index)?.views || 0, readers: counts.get(index)?.readers || 0
+      date: dateLabel(start + index * day),
+      views: counts.get(index)?.views ?? 0,
+      readers: counts.get(index)?.readers ?? 0,
+      sessions: counts.get(index)?.sessions ?? 0,
+      averageMs: counts.get(index)?.averageMs ?? null,
+      averageActiveMs: counts.get(index)?.averageActiveMs ?? null
     }))
   }
 }
