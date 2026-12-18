@@ -148,49 +148,31 @@
         <div class="form-group">
           <label class="form-label">Дозировки, цены, себестоимость и остатки</label>
           <p class="dosage-cost-hint">Если себестоимость дозировки не указана, используется себестоимость по умолчанию. Скидка товара применяется к дозировкам с отдельной ценой; собственная старая цена дозировки задаёт для неё отдельную скидку.</p>
-          <div class="specs-editor">
+          <div class="specs-editor dosage-editor">
             <div class="specs-list">
-              <div class="spec-row dosage-row" v-for="(item, index) in dosageVariants" :key="index">
-                <input
-                  type="text"
-                  v-model="item.dosage"
-                  class="input spec-key-input"
-                  placeholder="Дозировка (например 10мг/3мл)"
-                >
-                <input
-                  type="number"
-                  v-model.number="item.quantity"
-                  min="0"
-                  class="input dosage-qty-input"
-                  placeholder="Количество"
-                >
-                <input
-                  type="number"
-                  v-model.number="item.price"
-                  min="0"
-                  step="0.01"
-                  class="input dosage-price-input"
-                  placeholder="Цена"
-                >
-                <input
-                  type="number"
-                  v-model.number="item.comparePrice"
-                  min="0"
-                  step="0.01"
-                  class="input dosage-price-input"
-                  :aria-label="`Старая цена дозировки ${item.dosage || index + 1}`"
-                  placeholder="Старая цена"
-                >
-                <input
-                  type="number"
-                  v-model.number="item.costPrice"
-                  min="0"
-                  step="0.01"
-                  class="input dosage-cost-input"
-                  :aria-label="`Себестоимость дозировки ${item.dosage || index + 1}`"
-                  placeholder="Себестоимость"
-                >
-                <button type="button" @click="removeDosage(index)" class="btn-remove-spec">
+              <div class="dosage-row" v-for="(item, index) in dosageVariants" :key="index">
+                <label class="dosage-field dosage-field--name">
+                  Дозировка
+                  <input type="text" v-model="item.dosage" class="input" placeholder="Например, 50 мл">
+                </label>
+                <label class="dosage-field dosage-field--stock">
+                  Остаток, шт.
+                  <input type="number" v-model.number="item.quantity" min="0" class="input">
+                </label>
+                <label class="dosage-field dosage-field--price">
+                  Цена, ₽
+                  <input type="number" v-model.number="item.price" min="0" step="0.01" class="input">
+                </label>
+                <label class="dosage-field dosage-field--compare">
+                  Старая цена, ₽
+                  <input type="number" v-model.number="item.comparePrice" min="0" step="0.01" class="input">
+                </label>
+                <label class="dosage-field dosage-field--cost">
+                  Себестоимость, ₽
+                  <input type="number" v-model.number="item.costPrice" min="0" step="0.01" class="input">
+                </label>
+                <button type="button" @click="removeDosage(index)" class="btn-remove-spec dosage-remove"
+                  :aria-label="`Удалить дозировку ${item.dosage || index + 1}`">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
                   </svg>
@@ -1193,16 +1175,67 @@ onMounted(() => {
   min-width: 140px;
 }
 
-.dosage-qty-input {
-  flex: 0 0 150px;
+.dosage-editor {
+  container: dosage-editor / inline-size;
 }
 
-.dosage-price-input {
-  flex: 0 0 150px;
+.dosage-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr) repeat(3, minmax(0, 1fr)) auto;
+  grid-template-areas: "name stock price compare cost remove";
+  align-items: end;
+  gap: .65rem;
+  padding: .8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
-.dosage-cost-input {
-  flex: 0 0 170px;
+.dosage-field {
+  display: grid;
+  gap: .3rem;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: .75rem;
+  line-height: 1.35;
+}
+
+.dosage-field .input {
+  width: 100%;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dosage-field--name { grid-area: name; }
+.dosage-field--stock { grid-area: stock; }
+.dosage-field--price { grid-area: price; }
+.dosage-field--compare { grid-area: compare; }
+.dosage-field--cost { grid-area: cost; }
+.dosage-remove { grid-area: remove; align-self: end; }
+
+@container dosage-editor (max-width: 640px) {
+  .dosage-row {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px;
+    grid-template-areas:
+      "name name remove"
+      "stock price price"
+      "compare cost cost";
+  }
+}
+
+@container dosage-editor (max-width: 450px) {
+  .dosage-actions { grid-template-columns: minmax(0, 1fr); }
+}
+
+@container dosage-editor (max-width: 300px) {
+  .dosage-row {
+    grid-template-columns: minmax(0, 1fr) 36px;
+    grid-template-areas:
+      "name remove"
+      "stock stock"
+      "price price"
+      "compare compare"
+      "cost cost";
+  }
 }
 
 .dosage-cost-hint {
@@ -1299,7 +1332,7 @@ onMounted(() => {
 
 @media (max-width: 1024px) {
   .form-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .form-section {
@@ -1390,10 +1423,7 @@ onMounted(() => {
   }
 
   .spec-key-input,
-  .spec-value-input,
-  .dosage-qty-input,
-  .dosage-price-input,
-  .dosage-cost-input {
+  .spec-value-input {
     flex: 1 1 100%;
     min-width: unset;
   }
