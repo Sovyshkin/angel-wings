@@ -58,9 +58,10 @@
 </template>
 
 <script setup>
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import axios from 'axios'
+import { useBlogStatistics } from '../composables/useBlogStatistics'
 import BlogDate from '../components/BlogDate.vue'
 import { setBlogSeo, clearBlogSeo } from '../utils/blogSeo'
 import './blog.css'
@@ -92,6 +93,8 @@ const featured = ref(null)
 const categories = ref([])
 const loading = ref(true)
 const error = ref('')
+const visitReady = ref(false)
+useBlogStatistics(computed(() => visitReady.value ? null : undefined))
 const pages = ref(1)
 const currentPage = ref(1)
 const selectedCategory = ref('')
@@ -109,7 +112,7 @@ const confirmationNotice = ref('')
 function syncQuery() { selectedCategory.value = String(route.query.category || ''); search.value = String(route.query.search || ''); searchInput.value = search.value; currentPage.value = Math.max(1, Number(route.query.page) || 1) }
 async function loadPosts() {
   loading.value = true; error.value = ''
-  try { const { data } = await axios.get('/api/blog/posts', { params: { category: selectedCategory.value, search: search.value, sort: sort.value, page: currentPage.value } }); posts.value = data.posts; pages.value = data.pages }
+  try { const { data } = await axios.get('/api/blog/posts', { params: { category: selectedCategory.value, search: search.value, sort: sort.value, page: currentPage.value } }); posts.value = data.posts; pages.value = data.pages; visitReady.value = true }
   catch { error.value = 'Не удалось загрузить статьи.' }
   finally { loading.value = false }
 }

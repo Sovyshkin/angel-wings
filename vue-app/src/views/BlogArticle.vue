@@ -9,14 +9,15 @@
     <figure v-if="post.cover" class="blog-article__cover-frame" :style="coverPixelWidth ? { maxWidth: `${coverPixelWidth + 46}px`, '--cover-pixel-width': `${coverPixelWidth}px` } : {}">
       <img class="blog-article__cover" :src="post.cover" :alt="post.coverAlt" @load="measureCover">
     </figure>
-    <div class="blog-article__content" v-html="post.content"></div>
+    <div ref="articleContent" class="blog-article__content" v-html="post.content"></div>
     <section v-if="related.length" class="blog-article__related"><h2>Похожие статьи</h2><div class="blog-grid"><router-link v-for="item in related" :key="item.id" :to="`/blog/${item.slug}`" class="blog-card blog-glass"><div class="blog-card__image"><img :src="item.cover" :alt="item.coverAlt" loading="lazy"></div><div class="blog-card__copy"><h3>{{ item.title }}</h3><p>{{ item.excerpt }}</p><div class="blog-meta"><BlogDate :value="item.publishedAt" /><span>{{ item.readingMinutes }} мин.</span></div></div></router-link></div></section>
   </article><div v-else-if="loading" class="blog-message">Загружаем статью…</div><div v-else class="blog-message">{{ error }} <router-link to="/blog">Вернуться в блог</router-link></div></div></div>
 </template>
 <script setup>
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import axios from 'axios'
+import { useBlogStatistics } from '../composables/useBlogStatistics'
 import BlogDate from '../components/BlogDate.vue'
 import { setBlogSeo, clearBlogSeo } from '../utils/blogSeo'
 import './blog.css'
@@ -24,6 +25,8 @@ import './blogArticleTypography.css'
 
 const route = useRoute()
 const post = ref(null)
+const articleContent = ref(null)
+useBlogStatistics(computed(() => post.value?.id), articleContent)
 const related = ref([])
 const loading = ref(true)
 const error = ref('')

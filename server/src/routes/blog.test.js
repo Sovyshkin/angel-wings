@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFile, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -13,9 +13,8 @@ test('blog API protects drafts, sanitizes HTML and serves SEO', async () => {
   const directory = await mkdtemp(path.join(tmpdir(), 'angel-blog-test-'))
   process.env.DATABASE_URL = `file:${path.join(directory, 'test.db')}`
   process.env.JWT_SECRET = 'blog-test-secret'
-  await copyFile(path.resolve('prisma/dev.db'), path.join(directory, 'test.db'))
-  const columns = execFileSync('sqlite3', [path.join(directory, 'test.db'), 'PRAGMA table_info(users)'], { encoding: 'utf8' })
-  if (!columns.includes('|telegramId|')) execFileSync('sqlite3', [path.join(directory, 'test.db'), 'ALTER TABLE users ADD COLUMN telegramId TEXT'], { stdio: 'pipe' })
+  const schema = execFileSync('npx', ['--no-install', 'prisma', 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'], { encoding: 'utf8' })
+  execFileSync('sqlite3', [path.join(directory, 'test.db')], { input: schema })
   execFileSync('node', ['scripts/apply-blog-schema.mjs'], { cwd: process.cwd(), env: process.env, stdio: 'pipe' })
   execFileSync('node', ['scripts/apply-admin-roles-schema.mjs'], { cwd: process.cwd(), env: process.env, stdio: 'pipe' })
   const prisma = new PrismaClient()
@@ -83,6 +82,44 @@ test('blog API protects drafts, sanitizes HTML and serves SEO', async () => {
     assert.equal(published.post.status, 'PUBLISHED')
     assert.equal(published.post.content.includes('<script'), false)
     assert.equal((await (await fetch(`${base}/posts`)).json()).total, 1)
+    const statistics = (headers = { Authorization: `Bearer ${token}` }) => fetch(`${base}/admin/statistics?days=7`, { headers })
+    assert.equal((await statistics({})).status, 401)
+    assert.equal((await statistics({ Authorization: `Bearer ${customerToken}` })).status, 403)
+    assert.equal((await statistics(copywriterHeaders)).status, 200)
+    const empty = await (await statistics()).json()
+    assert.equal(empty.recordedSince, null)
+    assert.equal(empty.current.views, 0)
+    const visit = { visitId: crypto.randomUUID(), readerId: crypto.randomUUID(), sessionId: crypto.randomUUID(),
+      postId: draft.id, visibleMs: 0, activeMs: 0, depth: 0 }
+    const record = body => fetch(`${base}/visits`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    })
+    for (const body of [
+      visit, { ...visit, visibleMs: 12000, activeMs: 8000, depth: 75 },
+      { ...visit, visibleMs: 7000, activeMs: 3000, depth: 50 },
+      { ...visit, visitId: crypto.randomUUID() },
+      { ...visit, visitId: crypto.randomUUID(), postId: null },
+      { ...visit, visitId: crypto.randomUUID(), postId: 2147483647 }
+    ]) assert.equal((await record(body)).status, 204)
+    assert.equal((await record({ ...visit, depth: 30 })).status, 400)
+    const report = await (await statistics()).json()
+    assert.equal(report.current.views, 2)
+    assert.equal(report.current.readers, 1)
+    assert.equal(report.current.sessions, 1)
+    assert.equal(report.current.newReaders, 1)
+    assert.equal(report.current.repeats, 1)
+    assert.equal(report.current.averageMs, 12000)
+    assert.equal(report.current.averageActiveMs, 8000)
+    assert.deepEqual(report.depth, [1, 1, 1, 0])
+    assert.equal(report.categories.find(item => item.id === category.id)?.views, 2)
+    assert.equal(report.daily.at(-1).views, 2)
+    const previousVisit = { ...visit, visitId: crypto.randomUUID(), startedMs: BigInt(Date.now() - 8 * 86400000) }
+    const { recordBlogVisit } = await import('../services/blogStatistics.js')
+    await recordBlogVisit(prisma, previousVisit, Number(previousVisit.startedMs))
+    const withHistory = await (await statistics()).json()
+    assert.equal(withHistory.current.newReaders, 0)
+    assert.equal(withHistory.current.returningReaders, 1)
+    assert.equal(withHistory.previous.views, 1)
     const sitemap = await (await fetch(`${base}/sitemap.xml`)).text()
     assert.match(sitemap, new RegExp(draft.slug))
     const rendered = await fetch(`${base}/render/${draft.slug}`)

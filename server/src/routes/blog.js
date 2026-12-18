@@ -1,4 +1,5 @@
 import { Router } from 'express'
+import { blogStatistics, recordBlogVisit } from '../services/blogStatistics.js'
 import { PrismaClient } from '@prisma/client'
 import sanitizeHtml from 'sanitize-html'
 import { authenticate, requireBlogEditor } from '../middleware/auth.js'
@@ -52,6 +53,23 @@ async function sendRenderedPage(res, { title, description, url, image, body, art
   const jsonld = article ? `<script type="application/ld+json">${JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: article.title, description, image, datePublished: article.publishedAt, dateModified: article.updatedAt, author: { '@type': 'Person', name: article.author }, publisher: { '@type': 'Organization', name: 'ANGEL WINGS', url: siteUrl }, mainEntityOfPage: url }).replace(/</g, '\\u003c')}</script>` : ''
   res.set('Cache-Control', 'no-cache').type('html').send(template.replace(/<title>[^<]*<\/title>/, `<title>${html(title)} — ANGEL WINGS</title>${meta}${jsonld}`).replace('<div id="app"></div>', `<div id="app">${body}</div>`))
 }
+
+router.post('/visits', async (req, res, next) => {
+  if (req.get('sec-fetch-site') === 'cross-site' || /bot|crawler|spider|preview|headless/i.test(req.get('user-agent') || '')) {
+    return res.sendStatus(204)
+  }
+  try {
+    res.sendStatus(await recordBlogVisit(prisma, req.body) ? 204 : 400)
+  } catch (error) { next(error) }
+})
+
+router.get('/admin/statistics', authenticate, requireBlogEditor, async (req, res, next) => {
+  const days = Number(req.query.days ?? 30)
+  if (![7, 30, 90].includes(days)) return res.status(400).json({ error: 'Выберите период 7, 30 или 90 дней' })
+  try {
+    res.set('Cache-Control', 'no-store').json(await blogStatistics(prisma, days))
+  } catch (error) { next(error) }
+})
 
 router.get('/render', async (req, res, next) => {
   try {

@@ -71,6 +71,13 @@ try {
   ]) {
     await prisma.blogCategory.upsert({ where: { slug }, create: { name, slug, position }, update: {} })
   }
+  await prisma.$executeRaw`CREATE TABLE IF NOT EXISTS blog_visits (
+    id TEXT NOT NULL PRIMARY KEY, reader_id TEXT NOT NULL, session_id TEXT NOT NULL,
+    post_id INTEGER, started_ms BIGINT NOT NULL, visible_ms INTEGER NOT NULL DEFAULT 0,
+    active_ms INTEGER NOT NULL DEFAULT 0, depth INTEGER NOT NULL DEFAULT 0
+  )`
+  await prisma.$executeRaw`CREATE INDEX IF NOT EXISTS blog_visits_started_ms_idx ON blog_visits(started_ms)`
+  await prisma.$executeRaw`CREATE INDEX IF NOT EXISTS blog_visits_reader_id_started_ms_idx ON blog_visits(reader_id, started_ms)`
   console.log('[DB] Blog schema is ready')
 } finally {
   await prisma.$disconnect()

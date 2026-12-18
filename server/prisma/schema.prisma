@@ -269,6 +269,21 @@ model BlogPost {
   @@map("blog_posts")
 }
 
+model BlogVisit {
+  id        String @id
+  readerId  String @map("reader_id")
+  sessionId String @map("session_id")
+  postId    Int?   @map("post_id")
+  startedMs BigInt @map("started_ms")
+  visibleMs Int    @default(0) @map("visible_ms")
+  activeMs  Int    @default(0) @map("active_ms")
+  depth     Int    @default(0)
+
+  @@index([startedMs])
+  @@index([readerId, startedMs])
+  @@map("blog_visits")
+}
+
 model BlogPostCategory {
   postId     Int
   categoryId Int
