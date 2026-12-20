@@ -2860,9 +2860,6 @@ async function placeOrder() {
       }
       localStorage.setItem('aw_tg_user', JSON.stringify(authStore.user))
     }
-    if (data?.meta?.partnerNotice) {
-      alert(data.meta.partnerNotice)
-    }
     
     if (ENABLE_CDEK && deliveryType.value === 'pvz') {
       try {

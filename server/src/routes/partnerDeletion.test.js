@@ -107,13 +107,35 @@ test('partner removal archives records, releases bindings and preserves financia
     assert.equal(await db.partnerUser.findUnique({ where: { userId: deletedPartnerBuyer.id } }), null)
     assert.equal((await db.partnerCommission.findUnique({ where: { id: oldCommission.id } })).partnerId, deletedPartner.id)
 
-    const nextPromo = await db.promoCode.create({ data: { code: 'NEXT-AFTER-DELETE', discountValue: 10, partnerId: nextPartner.id } })
+    const nextPromo = await db.promoCode.create({ data: { code: 'NEXT-AFTER-DELETE', discountValue: 10, usageType: 'multi', maxActivations: 0, partnerId: nextPartner.id } })
     const siteToken = jwt.sign({ userId: deletedPartnerBuyer.id, purpose: 'session' }, process.env.JWT_SECRET)
     const sitePreview = await fetch(`http://127.0.0.1:${server.address().port}/api/orders/promo/validate`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${siteToken}` },
       body: JSON.stringify({ code: nextPromo.code, amount: 1000 })
     })
     assert.equal(sitePreview.status, 200, await sitePreview.text())
+    assert.equal((await db.user.findUnique({ where: { id: deletedPartnerBuyer.id } })).partnerBindingDisabled, true)
+
+    const product = await db.product.create({
+      data: { title: 'Товар', slug: 'partner-binding-test', description: '', price: 1000, stock: 5 }
+    })
+    for (const blocked of [true, false]) {
+      // Also reproduce users whose bindings were released by the old archive code.
+      if (!blocked) await db.user.update({ where: { id: deletedPartnerBuyer.id }, data: { partnerBindingDisabled: false } })
+      const checkout = await fetch(`http://127.0.0.1:${server.address().port}/api/orders`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${siteToken}` },
+        body: JSON.stringify({
+          customerName: 'Buyer', customerEmail: deletedPartnerBuyer.email, customerPhone: '+79990000001',
+          items: [{ productId: product.id, quantity: 1 }], delivery: { type: 'self_pickup' }, promoCode: nextPromo.code
+        })
+      })
+      const data = await checkout.json()
+      assert.equal(checkout.status, 201, JSON.stringify(data))
+      assert.equal(data.order.total, 900)
+      assert.equal(Object.hasOwn(data.order, 'partnerId'), false)
+      assert.equal((await db.order.findUnique({ where: { id: data.order.id } })).partnerId, null)
+      assert.equal(await db.partnerUser.findUnique({ where: { userId: deletedPartnerBuyer.id } }), null)
+    }
   } finally {
     await db.$disconnect()
     await new Promise(resolve => server.close(resolve))

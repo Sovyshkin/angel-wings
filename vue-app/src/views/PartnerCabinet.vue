@@ -655,7 +655,7 @@ onMounted(async () => {
 .partner-cabinet {
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0 0.25rem 3rem;
+  padding: 1.25rem 0.25rem 3rem;
 }
 
 .credit-postcard-overlay {
@@ -1318,7 +1318,7 @@ onMounted(async () => {
 
 @media (max-width: 760px) {
   .partner-cabinet {
-    padding: 0 0 2.2rem;
+    padding: 1rem 0 2.2rem;
   }
 
   .page-header {

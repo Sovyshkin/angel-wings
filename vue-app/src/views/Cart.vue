@@ -4247,9 +4247,6 @@ async function placeOrder() {
       }
       localStorage.setItem('peptidi_user', JSON.stringify(authStore.user))
     }
-    if (data?.meta?.partnerNotice) {
-      alert(data.meta.partnerNotice)
-    }
     
     if (deliveryType.value === 'courier' && paymentMethod.value === 'cash_on_delivery') {
       pushPurchase(purchasePayload)

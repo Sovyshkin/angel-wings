@@ -12,7 +12,8 @@ import { decryptMarketingPayload } from '../utils/marketingToken.js'
 import { syncPartnerCommissionForOrder } from '../utils/partnerCommission.js'
 import { normalizePointAmount, spendUserPoints } from '../utils/userPoints.js'
 import { grantConsultationRewardsForPaidOrder } from '../utils/consultationReward.js'
-import { isActivePartner, isOwnPartnerPromoCode, isRetiredPartner } from '../utils/promoEligibility.js'
+import { isActivePartner, isOwnPartnerPromoCode } from '../utils/promoEligibility.js'
+import { customerPartnerBinding } from '../utils/customerPartnerBinding.js'
 import { hasUserUsedSinglePromo } from '../utils/promoUsage.js'
 import { personalPromoError } from '../utils/personalPromo.js'
 import { calculatePromoDiscount } from '../utils/checkoutDiscounts.js'
@@ -36,6 +37,11 @@ const ORDER_INCLUDE = {
       }
     }
   }
+}
+
+// Customer order endpoints do not expose referral attribution.
+function customerOrder({ partnerId, ...order }) {
+  return order
 }
 
 function normalizeRussianPhone(value) {
@@ -87,25 +93,6 @@ async function findPromoCodeByCode(code) {
 
 function logPromoCheck(reason, details = {}) {
   console.log('[PROMO] validate', JSON.stringify({ reason, ...details }))
-}
-
-async function findExistingPartnerIdForPromo(user) {
-  if (user.partnerBindingDisabled) return null
-  const binding = await prisma.partnerUser.findUnique({
-    where: { userId: user.id },
-    select: { partnerId: true }
-  })
-  if (binding && !await isRetiredPartner(prisma, binding.partnerId)) return binding.partnerId
-
-  const historicalOr = [{ customerEmail: user.email }]
-  if (user.phone) historicalOr.push({ customerPhone: user.phone })
-  const historicalOrder = await prisma.order.findFirst({
-    where: { partnerId: { not: null }, OR: historicalOr },
-    orderBy: { createdAt: 'desc' },
-    select: { partnerId: true }
-  })
-  if (!historicalOrder?.partnerId) return null
-  return await isRetiredPartner(prisma, historicalOrder.partnerId) ? null : historicalOrder.partnerId
 }
 
 async function applyPromoCode(code, userId) {
@@ -427,35 +414,6 @@ async function buildOrderAdditionQuote(orderId, user, rawItems) {
   }
 }
 
-async function bindUserToPartner(userId, partnerId, promoCodeId = null, source = 'link') {
-  const existing = await prisma.partnerUser.findUnique({
-    where: { userId }
-  })
-
-  if (existing) {
-    return { bound: false, reason: 'already_bound' }
-  }
-
-  const partner = await prisma.partner.findUnique({
-    where: { id: partnerId }
-  })
-
-  if (!partner || !partner.isActive) {
-    return { bound: false, reason: 'partner_not_found_or_inactive' }
-  }
-
-  await prisma.partnerUser.create({
-    data: {
-      userId,
-      partnerId,
-      promoCodeId,
-      referralSource: source
-    }
-  })
-
-  return { bound: true }
-}
-
 // Персональные предложения доступны только владельцу аккаунта.
 router.get('/personal-promos/unseen', authenticate, async (req, res, next) => {
   try {
@@ -498,9 +456,9 @@ router.post('/promo/validate', authenticate, async (req, res, next) => {
 
     const appliedPromoCode = promoResult.code || promoResult.promoCode
     if (appliedPromoCode.partnerId) {
-      const existingPartnerId = await findExistingPartnerIdForPromo(req.user)
+      const existingPartnerId = (await customerPartnerBinding(prisma, req.user)).partnerId
       if (existingPartnerId && !await isActivePartner(prisma, existingPartnerId)) {
-        return res.status(400).json({ error: 'Партнёр, за которым закреплён клиент, неактивен' })
+        return res.status(400).json({ error: 'Промокод недоступен для этого заказа' })
       }
     }
     const minOrderAmount = promoResult.minOrderAmount || appliedPromoCode?.minOrderAmount || 0
@@ -615,7 +573,7 @@ router.post('/', authenticate, async (req, res, next) => {
         }))
 
         return res.status(200).json({
-          order: existingOrder,
+          order: customerOrder(existingOrder),
           meta: {
             duplicate: true,
             userPointsUsed: Math.max(0, Number(existingOrder.userPointsUsed || 0)),
@@ -759,7 +717,6 @@ router.post('/', authenticate, async (req, res, next) => {
     let appliedPromoCode = null
     let promoCodeId = null
     let partnerId = null
-    let partnerLockNotice = null
 
     const actualUserId = req.user?.id || userId || null
 
@@ -770,39 +727,6 @@ router.post('/', authenticate, async (req, res, next) => {
           ? { marketingConsentAt: new Date(), marketingUnsubscribedAt: null }
           : { marketingConsentAt: null }
       })
-    }
-
-    const recordedBinding = actualUserId
-      ? await prisma.partnerUser.findUnique({
-          where: { userId: actualUserId }
-        })
-      : null
-    const partnerBindingDisabled = Boolean(req.user?.partnerBindingDisabled)
-    const existingBinding = !partnerBindingDisabled && recordedBinding && !await isRetiredPartner(prisma, recordedBinding.partnerId)
-      ? recordedBinding
-      : null
-
-    // Best-effort lifetime protection for re-registrations:
-    // if user has no direct binding, try to restore partner by historical email/phone orders.
-    let historicalPartnerId = null
-    if (!partnerBindingDisabled && !existingBinding && req.user) {
-      const historicalOr = [{ customerEmail: req.user.email }]
-      if (req.user.phone) {
-        historicalOr.push({ customerPhone: req.user.phone })
-      }
-
-      const historicalOrder = await prisma.order.findFirst({
-        where: {
-          partnerId: { not: null },
-          OR: historicalOr
-        },
-        orderBy: { createdAt: 'desc' },
-        select: { partnerId: true }
-      })
-
-      if (historicalOrder?.partnerId) {
-        historicalPartnerId = await isRetiredPartner(prisma, historicalOrder.partnerId) ? null : historicalOrder.partnerId
-      }
     }
 
     if (promoCode) {
@@ -828,47 +752,31 @@ router.post('/', authenticate, async (req, res, next) => {
         appliedPromoCode = promoResult.promoCode
       }
 
-      if (appliedPromoCode) {
-        promoCodeId = appliedPromoCode.id
-
-        if (appliedPromoCode.partnerId && !partnerBindingDisabled) {
-          const existingPartnerId = existingBinding?.partnerId || historicalPartnerId
-          const promoPartnerId = appliedPromoCode.partnerId
-
-          // Lifetime single-partner rule: never rebind user to another partner automatically.
-          if (existingPartnerId && existingPartnerId !== promoPartnerId) {
-            if (appliedPromoCode.isFirstPurchase) {
-              return res.status(400).json({
-                error: 'Вы уже закреплены за другим партнёром'
-              })
-            }
-
-            partnerId = existingPartnerId
-            partnerLockNotice = 'Вы уже закреплены за другим партнёром'
-          } else {
-            partnerId = promoPartnerId
-          }
-        }
-      }
-    }
-
-    if (!partnerId && existingBinding) {
-      partnerId = existingBinding.partnerId
-    }
-    if (!partnerId && historicalPartnerId) {
-      partnerId = historicalPartnerId
-    }
-
-    if (appliedPromoCode?.partnerId && partnerId && !await isActivePartner(prisma, partnerId)) {
-      return res.status(400).json({ error: 'Партнёр, за которым закреплён клиент, неактивен' })
+      if (appliedPromoCode) promoCodeId = appliedPromoCode.id
     }
 
     const order = await prisma.$transaction(async (tx) => {
+      // Read the current assignment in the same transaction that writes the order.
+      // An admin change between promo validation and checkout takes precedence.
+      const user = actualUserId ? await tx.user.findUnique({
+        where: { id: actualUserId },
+        select: { id: true, email: true, phone: true, partnerBindingDisabled: true }
+      }) : null
+      const binding = await customerPartnerBinding(tx, user)
+      const promoPartnerId = appliedPromoCode?.partnerId
+      partnerId = binding.partnerId
+      if (user && !binding.blocked && promoPartnerId) {
+        if (partnerId && partnerId !== promoPartnerId) {
+          if (appliedPromoCode.isFirstPurchase) throw createClientError('Промокод недоступен для этого заказа')
+        } else {
+          partnerId = promoPartnerId
+        }
+      }
       if (appliedPromoCode?.partnerId && !await isActivePartner(tx, appliedPromoCode.partnerId)) {
         throw createClientError('Партнёр промокода неактивен')
       }
       if (appliedPromoCode?.partnerId && partnerId && !await isActivePartner(tx, partnerId)) {
-        throw createClientError('Партнёр, за которым закреплён клиент, неактивен')
+        throw createClientError('Промокод недоступен для этого заказа')
       }
       if (appliedPromoCode) {
         if (appliedPromoCode.usageType === 'single' && await hasUserUsedSinglePromo(tx, appliedPromoCode.id, req.user.id)) {
@@ -1004,19 +912,14 @@ router.post('/', authenticate, async (req, res, next) => {
           where: { userId: actualUserId }
         })
 
-        if (existingBindingInTx && await isRetiredPartner(tx, existingBindingInTx.partnerId)) {
-          await tx.partnerUser.update({
-            where: { userId: actualUserId },
-            data: { partnerId, promoCodeId: appliedPromoCode ? promoCodeId : null, referralSource: promoCode ? 'promo_code' : 'link', boundAt: new Date() }
-          })
-        } else if (!existingBindingInTx) {
-          const promoCodeForBinding = appliedPromoCode ? promoCodeId : null
+        if (!existingBindingInTx) {
+          const promoCodeForBinding = promoPartnerId === partnerId ? promoCodeId : null
           await tx.partnerUser.create({
             data: {
               userId: actualUserId,
               partnerId,
               promoCodeId: promoCodeForBinding,
-              referralSource: promoCode ? 'promo_code' : 'link'
+              referralSource: promoCodeForBinding ? 'promo_code' : 'link'
             }
           })
         }
@@ -1076,9 +979,8 @@ router.post('/', authenticate, async (req, res, next) => {
     }))
 
     res.status(201).json({
-      order,
+      order: customerOrder(order),
       meta: {
-        ...(partnerLockNotice ? { partnerNotice: partnerLockNotice } : {}),
         partnerBonusUsed,
         userPointsUsed,
         paymentMethod: isCashOnDelivery ? 'cash_on_delivery' : 'online'
@@ -1230,7 +1132,7 @@ router.get('/my', authenticate, async (req, res, next) => {
       const meta = statusMetaByOrderId.get(order.id)
       const partnerBonusAmount = Math.max(0, Number(order.partnerBonusAmount || 0))
       return {
-        ...order,
+        ...customerOrder(order),
         paymentStatus: paymentSyncByOrderId.get(order.id)?.paymentStatus || order.paymentStatus,
         paymentType: paymentSyncByOrderId.get(order.id)?.paymentType || order.paymentType,
         status: order.status,
@@ -1357,7 +1259,7 @@ router.post('/:id/add-items', authenticate, async (req, res, next) => {
 
     res.json({
       success: true,
-      order: updatedOrder,
+      order: customerOrder(updatedOrder),
       meta: {
         addedItems: quote.items,
         itemsSubtotal: quote.itemsSubtotal,
@@ -1404,7 +1306,7 @@ router.get('/:id', authenticate, async (req, res, next) => {
       return res.status(403).json({ error: 'Доступ запрещён' })
     }
     
-    res.json({ order })
+    res.json({ order: customerOrder(order) })
   } catch (error) {
     next(error)
   }

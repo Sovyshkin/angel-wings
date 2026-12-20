@@ -1,3 +1,5 @@
+import { customerPartnerBinding } from '../utils/customerPartnerBinding.js'
+
 async function unrefundedCampaignSpend(tx, offer) {
   const spends = await tx.pointCampaignSpend.findMany({
     where: { offerId: offer.id }, select: { amount: true, orderId: true }
@@ -45,6 +47,17 @@ export async function linkTelegramAccount(prisma, { sourceId, targetId, telegram
     if (source.role !== 'USER' || source.partner || (source.partnerUser && target.partnerUser)) {
       throw new Error('Для объединения этих аккаунтов обратитесь в поддержку.')
     }
+    const sourceBinding = await customerPartnerBinding(tx, source)
+    const targetBinding = await customerPartnerBinding(tx, target)
+    if ((sourceBinding.partnerId && targetBinding.partnerId && sourceBinding.partnerId !== targetBinding.partnerId) ||
+        (sourceBinding.blocked && targetBinding.partnerId) ||
+        (targetBinding.blocked && (sourceBinding.partnerId || source.partnerUser))) {
+      throw new Error('Для объединения этих аккаунтов обратитесь в поддержку.')
+    }
+    if (sourceBinding.blocked && !target.partnerBindingDisabled) {
+      await tx.user.update({ where: { id: target.id }, data: { partnerBindingDisabled: true } })
+    }
+
     const sourceOffers = await tx.pointCampaignOffer.findMany({ where: { userId: source.id } })
     const targetOffers = await tx.pointCampaignOffer.findMany({ where: { userId: target.id } })
     const targetOffersByKey = new Map(targetOffers.map(offer => [offer.campaignKey, offer]))
@@ -107,11 +120,12 @@ export async function linkTelegramAccount(prisma, { sourceId, targetId, telegram
       data: { userId: target.id }
     })
     if (source.partnerUser) {
-      if (target.partnerBindingDisabled) {
-        await tx.partnerUser.delete({ where: { id: source.partnerUser.id } })
-      } else {
-        await tx.partnerUser.update({ where: { id: source.partnerUser.id }, data: { userId: target.id } })
-      }
+      await tx.partnerUser.update({ where: { id: source.partnerUser.id }, data: { userId: target.id } })
+    } else if (sourceBinding.partnerId && !targetBinding.partnerId) {
+      // Preserve a legacy assignment that was only recoverable by the source email or phone.
+      await tx.partnerUser.create({
+        data: { userId: target.id, partnerId: sourceBinding.partnerId, referralSource: 'account_merge' }
+      })
     }
 
     const targetPickupCodes = new Set((await tx.favoritePickupPoint.findMany({

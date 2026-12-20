@@ -65,6 +65,19 @@ test('linking site and Telegram accounts keeps one campaign gift', async () => {
   }
 
   try {
+    const blocked = await accountPair({ sourceClaimed: false, targetClaimed: false })
+    await db.user.update({ where: { id: blocked.source.id }, data: { partnerBindingDisabled: true } })
+    await link(blocked)
+    assert.equal((await db.user.findUnique({ where: { id: blocked.target.id } })).partnerBindingDisabled, true)
+
+    const conflicting = await accountPair({ sourceClaimed: false, targetClaimed: false })
+    const partnerUser = await db.user.create({ data: { email: 'link-partner@example.com', password: 'internal', name: 'Partner', role: 'PARTNER' } })
+    const partner = await db.partner.create({ data: { userId: partnerUser.id, referralCode: 'LINK-PARTNER' } })
+    await db.partnerUser.create({ data: { userId: conflicting.source.id, partnerId: partner.id } })
+    await db.user.update({ where: { id: conflicting.target.id }, data: { partnerBindingDisabled: true } })
+    await assert.rejects(link(conflicting), /обратитесь в поддержку/)
+    assert.equal((await db.partnerUser.findUnique({ where: { userId: conflicting.source.id } })).partnerId, partner.id)
+
     const both = await accountPair({ sourceClaimed: true, targetClaimed: true })
     const bothLinked = await link(both)
     assert.equal(bothLinked.pointsBalance, 4000)

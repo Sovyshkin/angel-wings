@@ -1493,9 +1493,13 @@ router.delete('/:id', authenticate, requireAdmin, async (req, res, next) => {
       if (partner.archivedAt) return { message: 'Партнёр уже убран из программы.' }
 
       // Financial records and used codes keep their partnerId for reports. Only active
-      // client bindings are released so clients can join another partner later.
+      // client bindings are removed. A new partner must be assigned by an admin.
       await tx.partner.update({ where: { id }, data: { isActive: false, archivedAt: new Date() } })
       await tx.promoCode.updateMany({ where: { partnerId: id }, data: { isActive: false } })
+      await tx.user.updateMany({
+        where: { partnerUser: { is: { partnerId: id } } },
+        data: { partnerBindingDisabled: true }
+      })
       await tx.partnerUser.deleteMany({ where: { partnerId: id } })
       await tx.user.updateMany({ where: { id: partner.userId, role: 'PARTNER' }, data: { role: 'USER' } })
       return { message: 'Партнёр убран из программы. Заказы, комиссии, выплаты и промокоды сохранены в истории.' }

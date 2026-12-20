@@ -424,9 +424,18 @@ html[data-season="winter"][data-theme="light"] .app .header { background: rgba(2
 html[data-season="winter"] .winter-header-decor__toy--two { top: 90px; }
 
 /* Floating Liquid Glass: the original functional header, on one shared surface. */
+html[data-season="winter"] .app {
+  --winter-header-top: 14px;
+}
+html[data-season="winter"] .app[data-route="/partner"] .main {
+  padding-top: calc(var(--header-height) + var(--winter-header-top) + env(safe-area-inset-top, 0px) + 2px);
+}
+html[data-season="winter"] .app[data-route="/partner"] .winter-header-decor {
+  z-index: 0;
+}
 html[data-season="winter"] .app .header {
   --winter-header-inset: clamp(24px, 2vw, 32px);
-  top: calc(14px + env(safe-area-inset-top, 0px));
+  top: calc(var(--winter-header-top) + env(safe-area-inset-top, 0px));
   left: var(--winter-header-inset);
   right: var(--winter-header-inset);
   width: auto;
@@ -475,12 +484,14 @@ html[data-season="winter"][data-theme="light"] .app .header__nav .nav-link { col
 html[data-season="winter"][data-theme="light"] .app .header__nav .nav-link--current { color: #285bb2; }
 html[data-season="winter"][data-theme="light"] .app .header :is(.theme-toggle,.auth-btn,.cart-btn,.mobile-cart-btn,.mobile-menu-btn,.user-avatar) { background: rgba(255,255,255,.42); color: #16335d; border-color: rgba(92,127,182,.22); }
 @media (max-width: 1199px) {
-  html[data-season="winter"] .app .header { --winter-header-inset: 16px; top: calc(10px + env(safe-area-inset-top, 0px)); border-radius: 20px; }
+  html[data-season="winter"] .app { --winter-header-top: 10px; }
+  html[data-season="winter"] .app .header { --winter-header-inset: 16px; border-radius: 20px; }
   html[data-season="winter"] .app .header__container { padding-inline: 18px; }
   html[data-season="winter"] .app .mobile-menu { top: calc(var(--header-height) + 22px + env(safe-area-inset-top, 0px)); }
 }
 @media (max-width: 767px) {
-  html[data-season="winter"] .app .header { --winter-header-inset: 9px; top: calc(9px + env(safe-area-inset-top, 0px)); border-radius: 18px; }
+  html[data-season="winter"] .app { --winter-header-top: 9px; }
+  html[data-season="winter"] .app .header { --winter-header-inset: 9px; border-radius: 18px; }
   html[data-season="winter"] .app .header__container { padding-inline: 10px; gap: 7px; }
   html[data-season="winter"] .app .header-logo--wordmark { width: clamp(125px, 35vw, 156px); }
   html[data-season="winter"] .app .header__actions { gap: 4px; }

@@ -1017,6 +1017,10 @@ router.delete('/users/:id', authenticate, requireAdmin, async (req, res, next) =
       if (partner) {
         await tx.partner.update({ where: { id: partner.id }, data: { isActive: false, archivedAt: new Date() } })
         await tx.promoCode.updateMany({ where: { partnerId: partner.id }, data: { isActive: false } })
+        await tx.user.updateMany({
+          where: { partnerUser: { is: { partnerId: partner.id } } },
+          data: { partnerBindingDisabled: true }
+        })
         await tx.partnerUser.deleteMany({ where: { partnerId: partner.id } })
       }
       await tx.user.update({
