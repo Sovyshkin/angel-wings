@@ -15,15 +15,18 @@
         <span class="admin-pagination__label">Назад</span><span class="admin-pagination__arrow" aria-hidden="true">‹</span>
       </button>
 
-      <div ref="pageList" class="admin-pagination__pages" :style="{ '--digits': String(totalPages).length }">
-        <template v-for="item in visiblePages" :key="item.key">
-          <span v-if="item.type === 'dots'" class="admin-pagination__page dots" aria-hidden="true">…</span>
-          <button v-else type="button" class="admin-pagination__btn admin-pagination__page"
-            :class="{ active: item.value === page }" :aria-current="item.value === page ? 'page' : undefined"
-            :aria-label="`Страница ${item.value}`" @click="goTo(item.value)">
-            {{ item.value }}
-          </button>
-        </template>
+      <div ref="pageList" class="admin-pagination__pages" :class="{ 'is-dragging': dragging }"
+        :style="{ '--digits': String(totalPages).length }" role="group" aria-label="Номера страниц"
+        @wheel="scrollWithWheel" @keydown="movePageFocus"
+        @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
+        @pointercancel="endDrag" @lostpointercapture="endDrag" @pointerleave="leavePageList"
+        @click.capture="preventDragClick">
+        <button v-for="number in totalPages" :key="number" type="button"
+          class="admin-pagination__btn admin-pagination__page" :class="{ active: number === page }"
+          :aria-current="number === page ? 'page' : undefined" :tabindex="number === page ? 0 : -1"
+          :aria-label="`Страница ${number}`" @click="goTo(number)">
+          {{ number }}
+        </button>
       </div>
 
       <button
@@ -64,48 +67,88 @@ const fromItem = computed(() => props.total ? ((props.page - 1) * props.perPage)
 const toItem = computed(() => Math.min(props.total, props.page * props.perPage))
 
 const pageList = ref(null)
-const slots = ref(5)
+const dragging = ref(false)
+let dragStart = null
+let suppressClick = false
+
+function showPage(number, behavior = 'auto') {
+  const list = pageList.value
+  const button = list?.children[number - 1]
+  if (!button) return
+  list.scrollTo({
+    left: button.offsetLeft + (button.offsetWidth - list.clientWidth) / 2,
+    behavior
+  })
+}
 
 watch([pageList, totalPages], ([list], _previous, onCleanup) => {
   if (!list) return
-  const measure = () => {
-    const button = list.querySelector('.admin-pagination__page')
-    if (!button) return
-    const width = button.getBoundingClientRect().width
-    const gap = parseFloat(getComputedStyle(list).columnGap) || 0
-    slots.value = Math.max(5, Math.floor((list.clientWidth + gap) / (width + gap)))
-  }
-  const observer = new ResizeObserver(measure)
+  const observer = new ResizeObserver(() => showPage(props.page, 'instant'))
   observer.observe(list)
-  measure()
+  showPage(props.page, 'instant')
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 
-const visiblePages = computed(() => {
-  const total = totalPages.value
-  const current = props.page
-  const range = (start, end) => Array.from({ length: end - start + 1 }, (_, index) => start + index)
-  let numbers
+watch(() => props.page, page => showPage(page), { flush: 'post' })
 
-  if (total <= slots.value) {
-    numbers = range(1, total)
-  } else if (current <= slots.value - 2) {
-    numbers = [...range(1, slots.value - 2), total]
-  } else if (current >= total - slots.value + 3) {
-    numbers = [1, ...range(total - slots.value + 3, total)]
-  } else {
-    const neighbors = slots.value - 5
-    numbers = [1, ...range(current - Math.floor(neighbors / 2), current + Math.ceil(neighbors / 2)), total]
+function scrollWithWheel(event) {
+  const list = pageList.value
+  if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return
+  const maxScroll = list.scrollWidth - list.clientWidth
+  if (event.deltaY < 0 ? list.scrollLeft <= 0 : list.scrollLeft >= maxScroll - 1) return
+  event.preventDefault()
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? list.clientWidth : 1
+  list.scrollBy({ left: event.deltaY * unit, behavior: 'instant' })
+}
+
+function startDrag(event) {
+  suppressClick = false
+  if (event.pointerType !== 'mouse' || event.button !== 0) return
+  dragStart = { id: event.pointerId, x: event.clientX, left: pageList.value.scrollLeft }
+}
+
+function moveDrag(event) {
+  if (!dragStart || event.pointerId !== dragStart.id) return
+  const delta = event.clientX - dragStart.x
+  if (!dragging.value && Math.abs(delta) < 6) return
+  const list = pageList.value
+  if (!dragging.value) {
+    list.setPointerCapture(event.pointerId)
+    dragging.value = true
+    suppressClick = true
   }
+  list.scrollTo({ left: dragStart.left - delta, behavior: 'instant' })
+}
 
-  return numbers.flatMap((value, index) => {
-    const previous = numbers[index - 1]
-    const item = { type: 'page', value, key: `page-${value}` }
-    if (value - previous === 2) return [{ type: 'page', value: value - 1, key: `page-${value - 1}` }, item]
-    if (value - previous > 2) return [{ type: 'dots', key: `gap-${previous}` }, item]
-    return [item]
-  })
-})
+function endDrag(event) {
+  if (!dragStart || event.pointerId !== dragStart.id) return
+  dragStart = null
+  dragging.value = false
+}
+
+function leavePageList(event) {
+  if (!dragging.value) endDrag(event)
+}
+
+function preventDragClick(event) {
+  if (!suppressClick || !event.detail) return
+  event.preventDefault()
+  event.stopPropagation()
+  suppressClick = false
+}
+
+function movePageFocus(event) {
+  const list = pageList.value
+  const current = Array.from(list.children).indexOf(event.target)
+  if (current < 0) return
+  const destinations = { ArrowLeft: current - 1, ArrowRight: current + 1, Home: 0, End: totalPages.value - 1 }
+  const next = destinations[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  const index = Math.max(0, Math.min(totalPages.value - 1, next))
+  list.children[index].focus({ preventScroll: true })
+  showPage(index + 1)
+}
 
 function goTo(nextPage) {
   const safePage = Math.min(Math.max(1, nextPage), totalPages.value)
@@ -147,10 +190,27 @@ function goTo(nextPage) {
 
 .admin-pagination__pages {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 0.45rem;
+  position: relative;
   min-width: 0;
+  gap: 0.45rem;
+  padding: 4px 3px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-hover, var(--border)) transparent;
+  cursor: grab;
+  user-select: none;
+}
+
+.admin-pagination__pages.is-dragging,
+.admin-pagination__pages.is-dragging button {
+  cursor: grabbing;
+}
+
+.admin-pagination__page:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .admin-pagination__btn {
@@ -194,18 +254,10 @@ function goTo(nextPage) {
   font-variant-numeric: tabular-nums;
 }
 
-.admin-pagination__page.dots {
-  display: grid;
-  place-items: center;
-  color: var(--text-muted);
-  font-weight: 700;
-}
-
 .admin-pagination__arrow { display: none; }
 
 @container (max-width: 670px) {
   .admin-pagination__controls { flex-basis: 100%; }
-  .admin-pagination__pages { justify-content: center; }
 }
 
 @container (max-width: 480px) {
@@ -222,5 +274,10 @@ function goTo(nextPage) {
     grid-column: 1 / -1;
     grid-row: 1;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .admin-pagination__pages { scroll-behavior: auto; }
+  .admin-pagination__btn { transition: none; }
 }
 </style>
