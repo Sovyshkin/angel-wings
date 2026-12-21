@@ -8,16 +8,16 @@
       <button
         type="button"
         class="admin-pagination__btn admin-pagination__btn--wide admin-pagination__previous"
-        :disabled="page <= 1"
-        aria-label="Предыдущая страница"
-        @click="goTo(page - 1)"
+        :disabled="!canScrollBack"
+        aria-label="Прокрутить номера страниц назад"
+        @click="scrollPages(-1)"
       >
         <span class="admin-pagination__label">Назад</span><span class="admin-pagination__arrow" aria-hidden="true">‹</span>
       </button>
 
       <div ref="pageList" class="admin-pagination__pages" :class="{ 'is-dragging': dragging }"
         :style="{ '--digits': String(totalPages).length }" role="group" aria-label="Номера страниц"
-        @wheel="scrollWithWheel" @keydown="movePageFocus"
+        @scroll.passive="updateScrollControls" @wheel="scrollWithWheel" @keydown="movePageFocus"
         @pointerdown="startDrag" @pointermove="moveDrag" @pointerup="endDrag"
         @pointercancel="endDrag" @lostpointercapture="endDrag" @pointerleave="leavePageList"
         @click.capture="preventDragClick">
@@ -32,9 +32,9 @@
       <button
         type="button"
         class="admin-pagination__btn admin-pagination__btn--wide admin-pagination__next"
-        :disabled="page >= totalPages"
-        aria-label="Следующая страница"
-        @click="goTo(page + 1)"
+        :disabled="!canScrollForward"
+        aria-label="Прокрутить номера страниц вперёд"
+        @click="scrollPages(1)"
       >
         <span class="admin-pagination__label">Вперёд</span><span class="admin-pagination__arrow" aria-hidden="true">›</span>
       </button>
@@ -68,8 +68,22 @@ const toItem = computed(() => Math.min(props.total, props.page * props.perPage))
 
 const pageList = ref(null)
 const dragging = ref(false)
+const canScrollBack = ref(false)
+const canScrollForward = ref(false)
 let dragStart = null
 let suppressClick = false
+
+function updateScrollControls() {
+  const list = pageList.value
+  const left = list?.scrollLeft ?? 0
+  canScrollBack.value = left > 1
+  canScrollForward.value = Boolean(list && left < list.scrollWidth - list.clientWidth - 1)
+}
+
+function scrollPages(direction) {
+  const list = pageList.value
+  if (list) list.scrollBy({ left: direction * list.clientWidth * 0.8, behavior: 'auto' })
+}
 
 function showPage(number, behavior = 'auto') {
   const list = pageList.value
@@ -82,10 +96,14 @@ function showPage(number, behavior = 'auto') {
 }
 
 watch([pageList, totalPages], ([list], _previous, onCleanup) => {
-  if (!list) return
-  const observer = new ResizeObserver(() => showPage(props.page, 'instant'))
+  if (!list) {
+    updateScrollControls()
+    return
+  }
+  const observer = new ResizeObserver(updateScrollControls)
   observer.observe(list)
   showPage(props.page, 'instant')
+  updateScrollControls()
   onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 
@@ -193,7 +211,7 @@ function goTo(nextPage) {
   position: relative;
   min-width: 0;
   gap: 0.45rem;
-  padding: 4px 3px 6px;
+  padding: 12px 10px 14px;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   scroll-behavior: smooth;
@@ -239,6 +257,11 @@ function goTo(nextPage) {
   border-color: var(--accent);
   color: #10121b;
   box-shadow: 0 12px 28px rgba(159, 181, 255, 0.18);
+}
+
+.admin-pagination__page:hover:not(:disabled),
+.admin-pagination__page.active {
+  box-shadow: 0 4px 10px -2px rgba(159, 181, 255, 0.32);
 }
 
 .admin-pagination__btn:disabled {
