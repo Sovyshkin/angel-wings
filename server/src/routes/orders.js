@@ -25,6 +25,7 @@ import { normalizeDirectAttribution } from '../utils/directAttribution.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+const PROMO_UNAVAILABLE = 'Промокод недоступен'
 const VALID_STATUSES = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'RETURNED', 'CANCELLED']
 const ADDABLE_ORDER_STATUSES = ['PENDING', 'PROCESSING']
 const INTERNAL_COURIER_MIN_ORDER_AMOUNT = 5000
@@ -113,12 +114,12 @@ async function applyPromoCode(code, userId) {
 
   if (await isOwnPartnerPromoCode(prisma, promoCode, userId)) {
     logPromoCheck('own_partner_promo_rejected', { promoCodeId: promoCode.id, userId })
-    return { error: 'Нельзя применить собственный партнёрский промокод' }
+    return { error: PROMO_UNAVAILABLE }
   }
 
   if (promoCode.partnerId && !await isActivePartner(prisma, promoCode.partnerId)) {
     logPromoCheck('inactive_partner', { promoCodeId: promoCode.id, partnerId: promoCode.partnerId })
-    return { error: 'Партнёр промокода неактивен' }
+    return { error: PROMO_UNAVAILABLE }
   }
 
   if (promoCode.startDate && new Date() < promoCode.startDate) {
@@ -458,7 +459,7 @@ router.post('/promo/validate', authenticate, async (req, res, next) => {
     if (appliedPromoCode.partnerId) {
       const existingPartnerId = (await customerPartnerBinding(prisma, req.user)).partnerId
       if (existingPartnerId && !await isActivePartner(prisma, existingPartnerId)) {
-        return res.status(400).json({ error: 'Промокод недоступен для этого заказа' })
+        return res.status(400).json({ error: PROMO_UNAVAILABLE })
       }
     }
     const minOrderAmount = promoResult.minOrderAmount || appliedPromoCode?.minOrderAmount || 0
@@ -767,16 +768,16 @@ router.post('/', authenticate, async (req, res, next) => {
       partnerId = binding.partnerId
       if (user && !binding.blocked && promoPartnerId) {
         if (partnerId && partnerId !== promoPartnerId) {
-          if (appliedPromoCode.isFirstPurchase) throw createClientError('Промокод недоступен для этого заказа')
+          if (appliedPromoCode.isFirstPurchase) throw createClientError(PROMO_UNAVAILABLE)
         } else {
           partnerId = promoPartnerId
         }
       }
       if (appliedPromoCode?.partnerId && !await isActivePartner(tx, appliedPromoCode.partnerId)) {
-        throw createClientError('Партнёр промокода неактивен')
+        throw createClientError(PROMO_UNAVAILABLE)
       }
       if (appliedPromoCode?.partnerId && partnerId && !await isActivePartner(tx, partnerId)) {
-        throw createClientError('Промокод недоступен для этого заказа')
+        throw createClientError(PROMO_UNAVAILABLE)
       }
       if (appliedPromoCode) {
         if (appliedPromoCode.usageType === 'single' && await hasUserUsedSinglePromo(tx, appliedPromoCode.id, req.user.id)) {

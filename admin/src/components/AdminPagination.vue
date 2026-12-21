@@ -7,39 +7,40 @@
     <div class="admin-pagination__controls">
       <button
         type="button"
-        class="admin-pagination__btn admin-pagination__btn--wide"
+        class="admin-pagination__btn admin-pagination__btn--wide admin-pagination__previous"
         :disabled="page <= 1"
+        aria-label="Предыдущая страница"
         @click="goTo(page - 1)"
       >
-        Назад
+        <span class="admin-pagination__label">Назад</span><span class="admin-pagination__arrow" aria-hidden="true">‹</span>
       </button>
 
-      <button
-        v-for="item in visiblePages"
-        :key="item.key"
-        type="button"
-        class="admin-pagination__btn"
-        :class="{ active: item.value === page, dots: item.type === 'dots' }"
-        :disabled="item.type === 'dots'"
-        @click="item.type === 'page' && goTo(item.value)"
-      >
-        {{ item.label }}
-      </button>
+      <div ref="pageList" class="admin-pagination__pages" :style="{ '--digits': String(totalPages).length }">
+        <template v-for="item in visiblePages" :key="item.key">
+          <span v-if="item.type === 'dots'" class="admin-pagination__page dots" aria-hidden="true">…</span>
+          <button v-else type="button" class="admin-pagination__btn admin-pagination__page"
+            :class="{ active: item.value === page }" :aria-current="item.value === page ? 'page' : undefined"
+            :aria-label="`Страница ${item.value}`" @click="goTo(item.value)">
+            {{ item.value }}
+          </button>
+        </template>
+      </div>
 
       <button
         type="button"
-        class="admin-pagination__btn admin-pagination__btn--wide"
+        class="admin-pagination__btn admin-pagination__btn--wide admin-pagination__next"
         :disabled="page >= totalPages"
+        aria-label="Следующая страница"
         @click="goTo(page + 1)"
       >
-        Вперёд
+        <span class="admin-pagination__label">Вперёд</span><span class="admin-pagination__arrow" aria-hidden="true">›</span>
       </button>
     </div>
   </nav>
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 const props = defineProps({
   total: {
@@ -62,30 +63,48 @@ const totalPages = computed(() => Math.max(1, Math.ceil(props.total / props.perP
 const fromItem = computed(() => props.total ? ((props.page - 1) * props.perPage) + 1 : 0)
 const toItem = computed(() => Math.min(props.total, props.page * props.perPage))
 
+const pageList = ref(null)
+const slots = ref(5)
+
+watch([pageList, totalPages], ([list], _previous, onCleanup) => {
+  if (!list) return
+  const measure = () => {
+    const button = list.querySelector('.admin-pagination__page')
+    if (!button) return
+    const width = button.getBoundingClientRect().width
+    const gap = parseFloat(getComputedStyle(list).columnGap) || 0
+    slots.value = Math.max(5, Math.floor((list.clientWidth + gap) / (width + gap)))
+  }
+  const observer = new ResizeObserver(measure)
+  observer.observe(list)
+  measure()
+  onCleanup(() => observer.disconnect())
+}, { flush: 'post' })
+
 const visiblePages = computed(() => {
-  const pages = []
   const total = totalPages.value
   const current = props.page
-  const addPage = (value) => pages.push({ type: 'page', value, label: value, key: `page-${value}` })
-  const addDots = (key) => pages.push({ type: 'dots', label: '…', key })
+  const range = (start, end) => Array.from({ length: end - start + 1 }, (_, index) => start + index)
+  let numbers
 
-  if (total <= 7) {
-    for (let page = 1; page <= total; page += 1) addPage(page)
-    return pages
+  if (total <= slots.value) {
+    numbers = range(1, total)
+  } else if (current <= slots.value - 2) {
+    numbers = [...range(1, slots.value - 2), total]
+  } else if (current >= total - slots.value + 3) {
+    numbers = [1, ...range(total - slots.value + 3, total)]
+  } else {
+    const neighbors = slots.value - 5
+    numbers = [1, ...range(current - Math.floor(neighbors / 2), current + Math.ceil(neighbors / 2)), total]
   }
 
-  addPage(1)
-
-  if (current > 4) addDots('dots-start')
-
-  const start = Math.max(2, current - 1)
-  const end = Math.min(total - 1, current + 1)
-  for (let page = start; page <= end; page += 1) addPage(page)
-
-  if (current < total - 3) addDots('dots-end')
-
-  addPage(total)
-  return pages
+  return numbers.flatMap((value, index) => {
+    const previous = numbers[index - 1]
+    const item = { type: 'page', value, key: `page-${value}` }
+    if (value - previous === 2) return [{ type: 'page', value: value - 1, key: `page-${value - 1}` }, item]
+    if (value - previous > 2) return [{ type: 'dots', key: `gap-${previous}` }, item]
+    return [item]
+  })
 })
 
 function goTo(nextPage) {
@@ -96,7 +115,9 @@ function goTo(nextPage) {
 
 <style scoped>
 .admin-pagination {
+  container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -116,10 +137,20 @@ function goTo(nextPage) {
 }
 
 .admin-pagination__controls {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-pagination__pages {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.45rem;
+  min-width: 0;
 }
 
 .admin-pagination__btn {
@@ -155,20 +186,41 @@ function goTo(nextPage) {
   cursor: not-allowed;
 }
 
-.admin-pagination__btn.dots {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
+.admin-pagination__page {
+  width: max(40px, calc(var(--digits) * 1ch + 14px));
+  min-width: 0;
+  padding-inline: 0;
+  flex: none;
+  font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 720px) {
-  .admin-pagination {
-    align-items: stretch;
-    flex-direction: column;
-  }
+.admin-pagination__page.dots {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
+  font-weight: 700;
+}
 
+.admin-pagination__arrow { display: none; }
+
+@container (max-width: 670px) {
+  .admin-pagination__controls { flex-basis: 100%; }
+  .admin-pagination__pages { justify-content: center; }
+}
+
+@container (max-width: 480px) {
+  .admin-pagination__btn--wide { min-width: 40px; }
+  .admin-pagination__label { display: none; }
+  .admin-pagination__arrow { display: inline; font-size: 1.4rem; }
+}
+
+@container (max-width: 380px) {
   .admin-pagination__controls {
-    justify-content: flex-start;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .admin-pagination__pages {
+    grid-column: 1 / -1;
+    grid-row: 1;
   }
 }
 </style>
