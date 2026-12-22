@@ -512,7 +512,7 @@
               <label v-if="manualDraft.userId && !manualBoundPartnerId">ID партнёра (необязательно)<input v-model.number="manualDraft.partnerId" class="input" type="number" min="1" placeholder="Если нужно начисление партнёру"></label>
               <label class="edit-wide">{{ manualDraftTotal === 0 ? 'Почему сумма заказа 0 ₽' : 'Комментарий к заказу' }}<textarea v-model.trim="manualDraft.notes" class="input" rows="2" maxlength="4000" :required="manualDraftTotal === 0" :placeholder="manualDraftTotal === 0 ? 'Укажите причину нулевой суммы' : 'Необязательно'"></textarea></label>
             </div>
-            <p class="edit-notice">Промокод и списанные баллы уменьшают сумму заказа. Комиссия партнёра начисляется после оплаты по сумме со скидкой. Клиентские баллы за ручной заказ не начисляются.</p>
+            <p class="edit-notice">Промокод и списанные баллы уменьшают сумму заказа. Комиссия партнёра начисляется после оплаты по сумме со скидкой. В период акции зарегистрированному клиенту начисляется 10% баллами за оплаченные товары.</p>
           </section>
 
           <p v-if="manualError" class="edit-error" role="alert">{{ manualError }}</p>
@@ -692,7 +692,7 @@
             <div v-if="selectedOrder.commission?.partner" class="detail-row"><span class="detail-label">Получатель комиссии</span><router-link :to="`/partners/${selectedOrder.commission.partner.id}`" class="detail-value promo-partner-link" @click="selectedOrder = null">{{ selectedOrder.commission.partner.user?.name || selectedOrder.commission.partner.user?.email || `Партнёр #${selectedOrder.commission.partner.id}` }} (#{{ selectedOrder.commission.partner.id }})</router-link></div>
             <p v-if="selectedOrder.commission?.partner?.id && selectedOrder.promoCode?.partner?.id && selectedOrder.commission.partner.id !== selectedOrder.promoCode.partner.id" class="edit-notice">Промокод принадлежит другому партнёру. Комиссия начислена получателю, указанному выше: клиент был закреплён за ним при оформлении заказа.</p>
             <div class="detail-row"><span class="detail-label">Клиенту</span><span class="detail-value">{{ earnedCustomerPoints(selectedOrder) ? `+${earnedCustomerPoints(selectedOrder).toLocaleString('ru-RU')} баллов` : 'Нет начисления' }}</span></div>
-            <p class="edit-notice">Клиентские баллы начисляются за завершённую консультацию после первой успешной покупки, а не за каждую покупку.</p>
+            <p class="edit-notice">Здесь учитываются баллы за консультацию и 10% за заказы, оформленные с 22 по 31 декабря 2026 года по московскому времени.</p>
           </div>
 
           <div class="detail-section" v-if="selectedOrder.deliveryTariffName">
@@ -1141,7 +1141,7 @@ function handleManualPaymentStatusChange() {
 }
 
 function earnedCustomerPoints(order) {
-  return (order?.pointTransactions || []).reduce((sum, transaction) => sum + Math.max(0, Number(transaction.amount) || 0), 0)
+  return (order?.pointTransactions || []).reduce((sum, transaction) => sum + (Number(transaction.amount) || 0), 0)
 }
 
 async function openManualOrder() {

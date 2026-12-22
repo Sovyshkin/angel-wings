@@ -475,6 +475,8 @@ function getPaymentStatusTone(status) {
 
 function getPointTransactionTitle(transaction) {
   if (transaction.type === 'CAMPAIGN_EXPIRE') return 'Сгорание баллов'
+  if (transaction.type === 'ORDER_CASHBACK') return 'Бонусы за покупку'
+  if (transaction.type === 'ORDER_CASHBACK_REVERSAL') return 'Корректировка бонусов за покупку'
   if (transaction.type === 'ORDER_REFUND') return `Возврат по заказу #${transaction.orderId || '—'}`
   if (transaction.amount > 0) return 'Начисление баллов'
   if (transaction.type === 'ORDER_SPEND') return `Списание в заказе #${transaction.orderId || '—'}`

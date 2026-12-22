@@ -11,7 +11,14 @@ import { PrismaClient } from '@prisma/client'
 import { calculatePartnerBalance } from '../utils/partnerBalance.js'
 import { syncPartnerCommissionForOrder } from '../utils/partnerCommission.js'
 
-test('manual order promo discounts once and credits the partner, but never grants consultation points', async () => {
+test('manual order promo discounts once and credits partner commission and cashback without consultation points', async t => {
+  const RealDate = globalThis.Date
+  const now = RealDate.parse('2026-12-22T12:00:00+03:00')
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [now])) }
+    static now() { return now }
+  }
+  t.after(() => { globalThis.Date = RealDate })
   const directory = await mkdtemp(join(tmpdir(), 'angel-manual-promo-'))
   const databasePath = join(directory, 'test.db')
   process.env.DATABASE_URL = `file:${databasePath}`
@@ -129,7 +136,7 @@ test('manual order promo discounts once and credits the partner, but never grant
     assert.equal((await db.partnerCommission.findUnique({ where: { orderId: order.id } })).amount, 90)
     assert.equal(await db.partnerCommission.count({ where: { orderId: order.id } }), 1)
     assert.equal((await calculatePartnerBalance(db, partner.id)).totalCommissions, 90)
-    assert.equal((await db.user.findUnique({ where: { id: buyer.id } })).pointsBalance, 0)
+    assert.equal((await db.user.findUnique({ where: { id: buyer.id } })).pointsBalance, 90)
     assert.equal((await db.consultationRequest.findUnique({ where: { id: consultation.id } })).rewardOrderId, null)
     assert.equal(await db.userPointTransaction.count({ where: { userId: buyer.id, orderId: order.id, type: 'CONSULTATION_REWARD' } }), 0)
 
@@ -176,7 +183,7 @@ test('manual order promo discounts once and credits the partner, but never grant
     assert.equal(await db.partnerCommission.count({ where: { orderId: pendingOrderId } }), 1)
     assert.equal((await db.partnerCommission.findUnique({ where: { orderId: pendingOrderId } })).amount, 87.45)
     assert.equal((await db.promoCode.findUnique({ where: { id: reusablePromo.id } })).activationCount, 1)
-    assert.equal((await db.user.findUnique({ where: { id: otherBuyer.id } })).pointsBalance, 0)
+    assert.equal((await db.user.findUnique({ where: { id: otherBuyer.id } })).pointsBalance, 87)
     assert.equal(await db.userPointTransaction.count({ where: { userId: otherBuyer.id, orderId: pendingOrderId, type: 'CONSULTATION_REWARD' } }), 0)
 
     const firstBuyer = await db.user.create({ data: { email: 'first@example.test', password: 'unused', name: 'First', role: 'USER' } })

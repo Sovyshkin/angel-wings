@@ -20,6 +20,7 @@ import { calculatePromoDiscount } from '../utils/checkoutDiscounts.js'
 import { ensureCdekOrderRegistered } from '../services/cdekOrderRegistration.js'
 import { assertOrderStockAvailable } from '../utils/orderStock.js'
 import { deductPaidOrderStock, updatePaymentStatusWithStock } from '../utils/paidOrderStock.js'
+import { syncOrderCashback } from '../utils/orderCashback.js'
 import { getEffectiveDosagePrice } from '../utils/publicProduct.js'
 import { normalizeDirectAttribution } from '../utils/directAttribution.js'
 
@@ -842,6 +843,7 @@ router.post('/', authenticate, async (req, res, next) => {
       }
       const finalOrderTotal = Math.round(Math.max(0, itemsSubtotal + sitePaidDeliveryPrice - totalDiscountAmount) * 100) / 100
       const orderCreateData = {
+        createdAt: new Date(),
         customerName,
         customerEmail: normalizedCustomerEmail,
         customerPhone: normalizedCustomerPhone,
@@ -1349,14 +1351,20 @@ router.put('/:id/status', authenticate, requireAdmin, async (req, res, next) => 
     if (status === 'CANCELLED') {
       return res.status(410).json({ error: 'Для отмены используйте маршрут администратора с возвратом товара и оплат' })
     }
-    const previous = await prisma.order.findUnique({ where: { id: parseInt(req.params.id) }, select: { status: true } })
-    if (previous?.status === 'CANCELLED' && status !== 'CANCELLED') {
-      return res.status(409).json({ error: 'Отменённый заказ нельзя возобновить' })
-    }
-    
-    const order = await prisma.order.update({
-      where: { id: parseInt(req.params.id) },
-      data: { status }
+    const orderId = parseInt(req.params.id)
+    const order = await prisma.$transaction(async tx => {
+      const previous = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } })
+      if (previous?.status === 'CANCELLED') {
+        throw Object.assign(new Error('Отменённый заказ нельзя возобновить'), { status: 409 })
+      }
+      const updated = await tx.order.update({ where: { id: orderId }, data: { status } })
+      if ((previous?.status === 'RETURNED') !== (status === 'RETURNED')) {
+        await syncOrderCashback(tx, orderId, {
+          confirmedPayment: previous?.status === 'RETURNED' && updated.paymentStatus === 'PAID',
+          createdById: req.user.id
+        })
+      }
+      return updated
     })
     
     res.json({ order })

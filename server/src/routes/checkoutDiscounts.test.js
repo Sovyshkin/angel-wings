@@ -11,7 +11,14 @@ import { PrismaClient } from '@prisma/client'
 import { syncPartnerCommissionForOrder } from '../utils/partnerCommission.js'
 import { calculatePartnerBalance } from '../utils/partnerBalance.js'
 
-test('checkout spends customer points before promo and partner profit after promo, atomically and once', async () => {
+test('checkout spends customer points before promo and partner profit after promo, atomically and once', async t => {
+  const RealDate = globalThis.Date
+  const now = RealDate.parse('2026-12-22T12:00:00+03:00')
+  globalThis.Date = class extends RealDate {
+    constructor(...args) { super(...(args.length ? args : [now])) }
+    static now() { return now }
+  }
+  t.after(() => { globalThis.Date = RealDate })
   const directory = await mkdtemp(join(tmpdir(), 'angel-checkout-discounts-'))
   const databasePath = join(directory, 'test.db')
   process.env.DATABASE_URL = `file:${databasePath}`
@@ -119,7 +126,9 @@ test('checkout spends customer points before promo and partner profit after prom
     assert.equal(await db.partnerPayment.count({ where: { partnerId: partner.id, type: 'ORDER_SPEND' } }), 2)
 
     // Editing a paid order adjusts commission, preserving the payment and deductions.
-    let edited = await db.order.update({ where: { id: combined.body.order.id }, data: { paymentStatus: 'PAID' }, include: { items: true } })
+    const paid = await request(admin, `/api/admin/orders/${combined.body.order.id}/payment-status`, { paymentStatus: 'PAID' }, 'PUT')
+    assert.equal(paid.status, 200, JSON.stringify(paid.body))
+    let edited = await db.order.findUniqueOrThrow({ where: { id: combined.body.order.id }, include: { items: true } })
     const editItems = [{ id: edited.items[0].id, productId: product.id, quantity: 2, price: 10000 }]
     const edit = await request(admin, `/api/admin/orders/${edited.id}`, { expectedEditVersion: edited.editVersion, expectedUpdatedAt: edited.updatedAt.toISOString(), items: editItems }, 'PUT')
     assert.equal(edit.status, 200, JSON.stringify(edit.body))
@@ -129,6 +138,7 @@ test('checkout spends customer points before promo and partner profit after prom
     assert.equal(edited.paymentAmount, 3800)
     assert.equal((await db.partnerCommission.findUnique({ where: { orderId: edited.id } })).amount, 1180)
     assert.equal(await db.userPointTransaction.count({ where: { orderId: edited.id, type: 'ORDER_SPEND' } }), 1)
+    assert.equal((await db.user.findUnique({ where: { id: partnerUser.id } })).pointsBalance, 380)
 
     const deliveryBuyer = await createUser('delivery', { pointsBalance: 4000 })
     const delivered = await request(deliveryBuyer, '/api/orders', payload(deliveryBuyer, {
@@ -199,7 +209,7 @@ test('checkout spends customer points before promo and partner profit after prom
     assert.equal((await db.promoCode.findUnique({ where: { id: promo.id } })).activationCount, activationsBeforeCancel)
     assert.equal((await db.partnerPayment.findUnique({ where: { orderId: edited.id } })).status, 'SPENT_ON_ORDER')
     assert.equal((await calculatePartnerBalance(db, partner.id)).availableBalance, balanceBeforeCancel)
-    assert.equal((await db.user.findUnique({ where: { id: partnerUser.id } })).pointsBalance, 0)
+    assert.equal((await db.user.findUnique({ where: { id: partnerUser.id } })).pointsBalance, 380)
     assert.equal(await db.userPointTransaction.count({ where: { orderId: edited.id, type: 'ORDER_REFUND_REVERSAL' } }), 1)
     assert.equal((await restore()).status, 200)
     assert.equal((await db.product.findUnique({ where: { id: product.id } })).stock, stockBeforeCancel)
@@ -208,7 +218,10 @@ test('checkout spends customer points before promo and partner profit after prom
     assert.equal((await db.user.findUnique({ where: { id: partnerUser.id } })).pointsBalance, 4000)
     assert.equal(await db.userPointTransaction.count({ where: { orderId: edited.id, type: 'ORDER_REFUND' } }), 2)
 
-    await db.partnerPayment.update({ where: { orderId: profitOnly.body.order.id }, data: { orderId: null } })
+    await db.partnerPayment.update({
+      where: { orderId: profitOnly.body.order.id },
+      data: { orderId: null, createdAt: new Date(profitOnly.body.order.createdAt) }
+    })
     const legacySpendCancel = await request(admin, `/api/admin/orders/${profitOnly.body.order.id}/status`, { status: 'CANCELLED' }, 'PUT')
     assert.equal(legacySpendCancel.status, 200, JSON.stringify(legacySpendCancel.body))
     assert.equal((await db.partnerPayment.findUnique({ where: { orderId: profitOnly.body.order.id } })).status, 'ORDER_SPEND_REFUNDED')

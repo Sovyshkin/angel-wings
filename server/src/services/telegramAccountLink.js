@@ -105,10 +105,6 @@ export async function linkTelegramAccount(prisma, { sourceId, targetId, telegram
         data: { remainingPoints: 0, expiredAt: sourceOffer.expiredAt || new Date() }
       })
     }
-    if (withheldSourceCampaignPoints > source.pointsBalance || targetCampaignReduction > target.pointsBalance) {
-      throw new Error('Баланс подарочных баллов изменился. Для объединения обратитесь в поддержку.')
-    }
-
     await tx.order.updateMany({ where: { userId: source.id }, data: { userId: target.id } })
     await tx.partnerCommission.updateMany({ where: { userId: source.id }, data: { userId: target.id } })
     await tx.consultationRequest.updateMany({ where: { userId: source.id }, data: { userId: target.id } })
@@ -152,7 +148,7 @@ export async function linkTelegramAccount(prisma, { sourceId, targetId, telegram
         type: 'CAMPAIGN_MERGE_DEDUP', message: 'Один подарок по акции на объединённый аккаунт'
       } })
     }
-    const transfer = Math.max(0, Number(source.pointsBalance || 0) - withheldSourceCampaignPoints)
+    const transfer = Number(source.pointsBalance || 0) - withheldSourceCampaignPoints
     if (transfer) {
       const updated = await tx.user.update({ where: { id: target.id }, data: { pointsBalance: { increment: transfer } } })
       await tx.userPointTransaction.create({ data: {

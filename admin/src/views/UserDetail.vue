@@ -310,6 +310,8 @@ function pointTypeLabel(type) {
     ADMIN_CREDIT: 'Ручное начисление',
     ADMIN_DEBIT: 'Ручное списание',
     CONSULTATION_REWARD: 'Награда за консультацию',
+    ORDER_CASHBACK: 'Бонусы за покупку',
+    ORDER_CASHBACK_REVERSAL: 'Корректировка бонусов за покупку',
     ORDER_SPEND: 'Оплата заказа',
     ORDER_REFUND: 'Возврат по заказу',
     CAMPAIGN_EXPIRE: 'Сгорание баллов'

@@ -1,4 +1,5 @@
 import { applyOrderStockChanges } from './orderStock.js'
+import { syncOrderCashback } from './orderCashback.js'
 
 function deductedQuantity(item) {
   const recorded = Number(item.stockDeductedQuantity)
@@ -63,6 +64,9 @@ export async function updatePaymentStatusWithStock(prisma, orderId, data, select
     if (data.paymentStatus === 'PAID') await deductPaidOrderStock(tx, orderId)
     else if (previous?.paymentStatus === 'PAID' && data.paymentStatus && previous.items.some(item => item.stockDeductedQuantity !== 0)) {
       await releaseOrderStock(tx, previous.items)
+    }
+    if (data.paymentStatus && previous?.paymentStatus !== data.paymentStatus) {
+      await syncOrderCashback(tx, orderId, { confirmedPayment: data.paymentStatus === 'PAID' })
     }
     return updated
   })

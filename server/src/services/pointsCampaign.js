@@ -63,9 +63,9 @@ export async function expireDuePointsCampaignOffers(db, now = new Date(), { camp
       if (!offer || offer.expiredAt || !offer.claimedAt) return
       const closed = isClosedPointsCampaign(offer.campaignKey)
       if (!closed && (!offer.expiresAt || offer.expiresAt > now)) return
-      const remaining = Math.max(0, offer.remainingPoints)
-      const user = await tx.user.findUnique({ where: { id: offer.userId }, select: { pointsBalance: true } })
-      const amount = Math.min(remaining, Math.max(0, Number(user?.pointsBalance || 0)))
+      // Cashback reversals can leave a debt alongside unused campaign points.
+      // Expire the full unused amount so the debt does not consume that expiry.
+      const amount = Math.max(0, offer.remainingPoints)
       const changed = await tx.pointCampaignOffer.updateMany({
         where: { id, expiredAt: null },
         data: { expiredAt: now, remainingPoints: 0 }

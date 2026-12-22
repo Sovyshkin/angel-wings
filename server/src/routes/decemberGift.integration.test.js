@@ -9,9 +9,11 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { PrismaClient } from '@prisma/client'
 import { updatePaymentStatusWithStock } from '../utils/paidOrderStock.js'
+import { creditUserPoints, spendUserPoints } from '../utils/userPoints.js'
+import { expireDuePointsCampaignOffers } from '../services/pointsCampaign.js'
 import { claimDecemberGift } from '../services/decemberGift.js'
 
-test('gift checkout and manual orders preserve totals, stock, idempotency and cancellation', async () => {
+test('December gifts, discounts and cashback stack across checkout and manual orders', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'angel-december-gift-'))
   const path = join(directory, 'test.db')
   process.env.DATABASE_URL = `file:${path}`
@@ -119,17 +121,62 @@ test('gift checkout and manual orders preserve totals, stock, idempotency and ca
     assert.equal((await request('/admin/order-promotions', rule)).status, 403)
     const created = await request('/admin/order-promotions', rule, admin)
     assert.equal(created.status, 200, JSON.stringify(created.data))
+    now = RealDate.parse('2026-12-22T00:00:00+03:00')
+    const balance = async () => (await db.user.findUniqueOrThrow({ where: { id: buyer.id } })).pointsBalance
+    const beforeCashback = await balance()
+    const cashback = orderId => db.userPointTransaction.findMany({
+      where: { orderId, type: { in: ['ORDER_CASHBACK', 'ORDER_CASHBACK_REVERSAL'] } },
+      orderBy: { id: 'asc' }
+    })
     const discounted = await request('/orders', { ...large, expectedOffers: { ...large.expectedOffers, discount: 1500 }, clientRequestId: 'december-discount-order' })
     assert.equal(discounted.status, 201, JSON.stringify(discounted.data))
     assert.equal(discounted.data.order.total, 13500)
     assert.equal(discounted.data.order.items.length, 3)
+    const discountedId = discounted.data.order.id
+    assert.equal(await balance(), beforeCashback)
+    await db.consultationRequest.create({ data: {
+      userId: buyer.id, customerName: buyer.name, customerEmail: buyer.email, customerPhone: '+79990000001',
+      specialist: 'Test', contactFormat: 'phone', question: 'Test',
+      status: 'DONE', completedAt: new Date()
+    } })
+    const confirm = orderId => request(`/admin/orders/${orderId}/payment-status`, { paymentStatus: 'PAID' }, admin, 'PUT')
+    const changeStatus = (orderId, status) => request(`/admin/orders/${orderId}/status`, { status }, admin, 'PUT')
+    const confirmed = await confirm(discountedId)
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data))
+    assert.equal((await confirm(discountedId)).status, 200)
+    assert.deepEqual((await cashback(discountedId)).map(row => row.amount), [1350])
+    assert.equal(await balance(), beforeCashback + 1350 + 4000)
+    const cancelledDiscount = await changeStatus(discountedId, 'CANCELLED')
+    assert.equal(cancelledDiscount.status, 200, JSON.stringify(cancelledDiscount.data))
+    assert.equal((await changeStatus(discountedId, 'CANCELLED')).status, 200)
+    assert.equal(await balance(), beforeCashback + 4000)
+    assert.equal((await changeStatus(discountedId, 'PROCESSING')).status, 200)
+    assert.equal((await changeStatus(discountedId, 'RETURNED')).status, 200)
+    assert.deepEqual((await cashback(discountedId)).map(row => row.amount), [1350, -1350, 1350, -1350])
     const rulePath = '/admin/order-promotions/' + created.data.id
     assert.equal((await request(rulePath, { ...rule, stackable: false, kind: 'fixed', value: 500 }, admin, 'PUT')).status, 200)
     const exclusive = await request('/orders', { ...large, expectedPromotionGift: false, expectedOffers: { discount: 500, gifts: [] }, clientRequestId: 'december-exclusive-order' })
     assert.equal(exclusive.status, 201, JSON.stringify(exclusive.data))
     assert.equal(exclusive.data.order.total, 14500)
     assert.equal(exclusive.data.order.items.length, 1)
+    await Promise.all([
+      updatePaymentStatusWithStock(db, exclusive.data.order.id, { paymentStatus: 'PAID' }),
+      updatePaymentStatusWithStock(db, exclusive.data.order.id, { paymentStatus: 'PAID' })
+    ])
+    assert.deepEqual((await cashback(exclusive.data.order.id)).map(row => row.amount), [1450])
     assert.equal((await request(rulePath, { ...rule, enabled: false }, admin, 'PUT')).status, 200)
+    now = RealDate.parse('2026-12-31T23:59:59.999+03:00')
+    const last = await request('/admin/orders', {
+      userId: buyer.id, customerPhone: '+79990000001',
+      items: [{ productId: 1, quantity: 1, price: 1099.99 }], userPointsUsed: 100,
+      deliveryMode: 'address', deliveryPrice: 100, paymentStatus: 'PAID', paymentType: 'bank_transfer'
+    }, admin)
+    assert.equal(last.status, 201, JSON.stringify(last.data))
+    assert.equal(last.data.order.total, 1099.99)
+    assert.deepEqual((await cashback(last.data.order.id)).map(row => row.amount), [99])
+    const pending = await request('/orders', { ...payload, clientRequestId: 'cashback-before-cutoff' })
+    assert.equal(pending.status, 201, JSON.stringify(pending.data))
+    assert.deepEqual(await cashback(pending.data.order.id), [])
     const beforeEnd = (await db.product.findUnique({ where: { id: 169 } })).stock
     now = RealDate.parse('2026-12-31T21:00:00Z')
     const ended = await request('/orders', { ...payload, clientRequestId: 'december-gift-ended' })
@@ -138,6 +185,24 @@ test('gift checkout and manual orders preserve totals, stock, idempotency and ca
     const ordinary = await request('/orders', { ...payload, clientRequestId: 'december-gift-ordinary', expectedPromotionGift: false })
     assert.equal(ordinary.status, 201, JSON.stringify(ordinary.data))
     assert.equal(ordinary.data.order.items.length, 1)
+    assert.equal((await confirm(pending.data.order.id)).status, 200)
+    assert.deepEqual((await cashback(pending.data.order.id)).map(row => row.amount), [100])
+    assert.equal((await confirm(ordinary.data.order.id)).status, 200)
+    assert.deepEqual(await cashback(ordinary.data.order.id), [])
+    assert.deepEqual(await cashback(first.data.order.id), [])
+    assert.deepEqual(await cashback(fullyDiscounted.data.order.id), [])
+
+    const available = await balance()
+    await db.$transaction(tx => spendUserPoints(tx, { userId: buyer.id, amount: available }))
+    const expiresAt = new Date(now + 60_000)
+    await db.$transaction(tx => creditUserPoints(tx, { userId: buyer.id, amount: 25, expiresAt }))
+    assert.equal((await changeStatus(pending.data.order.id, 'RETURNED')).status, 200)
+    assert.equal(await balance(), -75)
+    assert.equal(await expireDuePointsCampaignOffers(db, expiresAt, { userId: buyer.id }), 1)
+    assert.equal(await balance(), -100)
+    const restored = await changeStatus(pending.data.order.id, 'PROCESSING')
+    assert.equal(restored.status, 200, JSON.stringify(restored.data))
+    assert.equal(await balance(), 0)
   } finally {
     globalThis.Date = RealDate
     await db.$disconnect()

@@ -14,7 +14,8 @@ import { syncPartnerCommissionForOrder } from '../utils/partnerCommission.js'
 import { calculatePartnerBalance } from '../utils/partnerBalance.js'
 import { sendCloudKassirIncomeReceiptOnPaidTransition } from '../utils/cloudKassirReceipt.js'
 import { deleteProductForAdmin } from '../utils/productDeletion.js'
-import { refundUserPointsForOrder, reverseUserPointsRefundForOrder, spendUserPoints } from '../utils/userPoints.js'
+import { refundUserPointsForOrder, reverseUserPointsRefundForOrder, spendUserPoints, USER_POINT_TYPES } from '../utils/userPoints.js'
+import { syncOrderCashback } from '../utils/orderCashback.js'
 import emailService from '../services/email.js'
 import { renderEmailCampaign, validateEmailCampaign } from '../utils/emailCampaignTemplate.js'
 import { resolveMarketingAudience } from '../services/marketingCampaign.js'
@@ -1379,6 +1380,7 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
       const manualOrderItems = normalizedItems.map(item => ({ ...item, stockDeductedQuantity: 0, dosageStockDeducted: 0 }))
       const created = await tx.order.create({
         data: {
+          createdAt: new Date(),
           origin: 'ADMIN_MANUAL', userId, partnerId: effectivePartnerId, promoCodeId: promo.promoCode?.id || null,
           discountAmount: totalDiscountAmount, userPointsUsed, partnerBonusAmount, customerName, customerEmail, customerPhone,
           shippingAddress: isSelfPickup ? null : String(req.body.shippingAddress || '').trim() || null,
@@ -1400,6 +1402,7 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
       if (userPointsUsed > 0) await spendUserPoints(tx, { userId, amount: userPointsUsed, orderId: created.id })
       if (paymentStatus === 'PAID') {
         await deductPaidOrderStock(tx, created.id)
+        await syncOrderCashback(tx, created.id, { confirmedPayment: true, createdById: req.user.id })
         await syncPartnerCommissionForOrder(tx, created.id)
       }
       return created
@@ -1530,7 +1533,7 @@ router.get('/orders', authenticate, requireAdmin, async (req, res, next) => {
             }
           },
           pointTransactions: {
-            where: { type: 'CONSULTATION_REWARD', amount: { gt: 0 } },
+            where: { type: { in: [USER_POINT_TYPES.CONSULTATION_REWARD, USER_POINT_TYPES.ORDER_CASHBACK, USER_POINT_TYPES.ORDER_CASHBACK_REVERSAL] } },
             select: { id: true, amount: true, type: true, createdAt: true }
           },
           user: {
@@ -1784,6 +1787,12 @@ router.put('/orders/:id/status', authenticate, requireAdmin, async (req, res, ne
       if (restoringCancelled && previousOrder.paymentStatus === 'PAID') {
         await deductPaidOrderStock(tx, orderId)
       }
+      if (wasFinalNegativeStatus !== isFinalNegativeStatus) {
+        await syncOrderCashback(tx, orderId, {
+          confirmedPayment: wasFinalNegativeStatus && updatedOrder.paymentStatus === 'PAID',
+          createdById: req.user.id
+        })
+      }
 
       await syncPartnerCommissionForOrder(tx, orderId)
 
@@ -1911,6 +1920,7 @@ router.post('/orders/:id/promo', authenticate, requireAdmin, async (req, res, ne
           editVersion: { increment: 1 }
         }
       })
+      if (paid) await syncOrderCashback(tx, orderId, { createdById: req.user.id })
       await syncPartnerCommissionForOrder(tx, updated.id)
       await tx.orderEditLog.create({ data: {
         orderId, adminId: req.user.id,
@@ -2102,6 +2112,9 @@ router.put('/orders/:id', authenticate, requireAdmin, async (req, res, next) => 
           }
         })
         await syncPartnerCommissionForOrder(tx, updated.id)
+      }
+      if (previous.paymentStatus === 'PAID' && (wantsItems || changesDeliveryAmount)) {
+        await syncOrderCashback(tx, orderId, { createdById: req.user.id })
       }
       return updated
     })
