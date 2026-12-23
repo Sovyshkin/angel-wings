@@ -3,13 +3,14 @@
     <dialog
       ref="dialog"
       class="age-gate"
+      :class="{ 'age-gate--light': !theme.isDark }"
       aria-labelledby="age-gate-title"
       aria-describedby="age-gate-description"
       @cancel.prevent
     >
       <div class="age-gate__layout">
         <div class="age-gate__art" aria-hidden="true">
-          <img class="age-gate__wordmark" src="/angel-wings-wordmark-light.svg" alt="" width="1030" height="200">
+          <img class="age-gate__wordmark" :src="theme.isDark ? '/angel-wings-wordmark-light.svg' : '/angel-wings-wordmark-dark.svg'" alt="" width="1030" height="200">
           <span class="age-gate__orbit"></span>
           <span class="age-gate__age">18<sup>+</sup></span>
         </div>
@@ -41,9 +42,11 @@
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useAuthStore } from '../store/auth'
+import { useThemeStore } from '../store/theme'
 
 const emit = defineEmits(['update:blocked'])
 const auth = useAuthStore()
+const theme = useThemeStore()
 const dialog = ref(null)
 const heading = ref(null)
 const denied = ref(false)
@@ -140,6 +143,10 @@ async function returnToQuestion() {
 }
 
 .age-gate {
+  --age-surface: var(--winter-glass, var(--bg-card));
+  --age-edge: var(--winter-edge, var(--border-hover));
+  --age-glow: var(--winter-glow, var(--accent-dim));
+  --age-button-text: var(--bg-primary);
   position: fixed;
   inset: 0;
   margin: auto;
@@ -148,11 +155,15 @@ async function returnToQuestion() {
   max-width: none;
   max-height: calc(100% - 2rem);
   overflow: auto;
-  color: #eef4fa;
-  background: #101f2a;
-  border: 1px solid #354c5d;
+  color: var(--text-primary);
+  background: var(--age-surface);
+  border: 1px solid var(--age-edge);
   border-radius: 1.5rem;
-  box-shadow: 0 28px 96px #0009;
+  box-shadow: 0 28px 96px var(--shadow-strong);
+}
+
+.age-gate--light {
+  --age-button-text: var(--bg-card);
 }
 
 .age-gate[open] {
@@ -160,7 +171,7 @@ async function returnToQuestion() {
 }
 
 .age-gate::backdrop {
-  background: rgb(5 13 22 / 76%);
+  background: color-mix(in srgb, var(--bg-primary) 76%, transparent);
   backdrop-filter: blur(9px);
   animation: age-fade 260ms ease both;
 }
@@ -177,11 +188,10 @@ async function returnToQuestion() {
   min-height: 20rem;
   overflow: hidden;
   isolation: isolate;
-  border-right: 1px solid #5b7a943f;
+  border-right: 1px solid var(--border-hover);
   background:
-    radial-gradient(ellipse at 38% 25%, #98bfd050, transparent 56%),
-    radial-gradient(ellipse at 65% 84%, #32879945, transparent 58%),
-    linear-gradient(150deg, #163448, #102637 58%, #112e38);
+    radial-gradient(ellipse at 38% 25%, var(--age-glow), transparent 68%),
+    linear-gradient(150deg, var(--accent-dim), transparent 70%);
 }
 
 .age-gate__wordmark {
@@ -197,17 +207,20 @@ async function returnToQuestion() {
   z-index: -1;
   width: 72%;
   aspect-ratio: 1;
-  border: 1px solid #a1ccde66;
+  border: 1px solid color-mix(in srgb, var(--accent) 38%, transparent);
   border-radius: 50%;
-  box-shadow: 0 0 0 1.1rem #8acfeb12, 0 0 0 2.2rem #8acfeb0b, inset 0 0 2rem #84c9e030;
+  box-shadow:
+    0 0 0 1.1rem var(--accent-dim),
+    0 0 0 2.2rem color-mix(in srgb, var(--accent-dim) 55%, transparent),
+    inset 0 0 2rem var(--age-glow);
   transform: rotate(-26deg) scaleY(.8);
 }
 
 .age-gate__age {
-  font: 700 clamp(4.4rem, 11vw, 7rem)/.86 var(--font-display, Georgia);
-  letter-spacing: -.075em;
-  color: #e2f5fc;
-  text-shadow: 0 0 2rem #80d5ee55;
+  font: 800 clamp(4.4rem, 11vw, 7rem)/1 var(--font-body);
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -.035em;
+  color: var(--text-primary);
   animation: age-fade 520ms 100ms both;
 }
 
@@ -215,7 +228,7 @@ async function returnToQuestion() {
   vertical-align: top;
   margin-left: .1em;
   font-size: .43em;
-  color: #a0e2e4;
+  color: var(--accent);
 }
 
 .age-gate__content {
@@ -227,7 +240,7 @@ async function returnToQuestion() {
 .age-gate__content h1 {
   margin: 0;
   color: inherit;
-  font: 700 clamp(1.9rem, 4vw, 2.45rem)/1.08 var(--font-display, Georgia);
+  font: 800 clamp(1.9rem, 4vw, 2.45rem)/1.15 var(--font-body);
   letter-spacing: -.035em;
   text-wrap: balance;
 }
@@ -238,7 +251,7 @@ async function returnToQuestion() {
 
 .age-gate__content p {
   margin: .9rem 0 0;
-  color: #bacbd8;
+  color: var(--text-secondary);
   font-size: .95rem;
   line-height: 1.5;
 }
@@ -258,8 +271,8 @@ async function returnToQuestion() {
   align-items: center;
   justify-content: center;
   color: inherit;
-  background: #172936;
-  border: 1px solid #46606f;
+  background: var(--bg-card);
+  border: 1px solid var(--border-hover);
   border-radius: .75rem;
   font-size: .91rem;
   font-weight: 700;
@@ -269,22 +282,22 @@ async function returnToQuestion() {
 }
 
 .age-gate__action--primary {
-  color: #10232b;
-  background: #afe0e0;
-  border-color: #afe0e0;
+  color: var(--age-button-text);
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .age-gate__action:hover:not(:disabled) {
-  background: #294151;
+  background: var(--bg-hover);
   transform: translateY(-2px);
 }
 
 .age-gate__action--primary:hover:not(:disabled) {
-  background: #d3f1ef;
+  background: var(--accent-hover);
 }
 
 .age-gate__action:focus-visible {
-  outline: 2px solid #d3f1ef;
+  outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
@@ -293,7 +306,7 @@ async function returnToQuestion() {
 }
 
 .age-gate__content .age-gate__error {
-  color: #ffc0ae;
+  color: var(--danger);
   font-size: .85rem;
 }
 
@@ -309,7 +322,7 @@ async function returnToQuestion() {
 
 @media (max-width: 600px) {
   .age-gate__layout { grid-template-columns: minmax(0, 1fr); }
-  .age-gate__art { min-height: 10rem; border-right: 0; border-bottom: 1px solid #5b7a943f; }
+  .age-gate__art { min-height: 10rem; border-right: 0; border-bottom: 1px solid var(--border-hover); }
   .age-gate__wordmark { top: 1rem; left: 1rem; width: 5.6rem; }
   .age-gate__age { margin-top: 1rem; }
   .age-gate__orbit { width: 10rem; }
