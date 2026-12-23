@@ -849,9 +849,9 @@
                   <label for="checkout-phone">Телефон <span class="required-mark">*</span></label>
                   <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isPhoneMissing || isPhoneInvalid || serverFieldError === 'customerPhone') }">
                     <img src="/checkout-assets/icon-phone.svg" alt="" aria-hidden="true">
-                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" placeholder="+7 966 179-00-13" autocomplete="tel" required>
+                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" v-phone-mask placeholder="+7 (999) 123-45-67" autocomplete="tel" required>
                   </div>
-                  <p v-if="showValidationErrors && isPhoneMissing" class="field-error">Укажите телефон</p><p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 999 999-99-99</p>
+                  <p v-if="showValidationErrors && isPhoneMissing" class="field-error">Укажите телефон</p><p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 (999) 123-45-67</p>
                 </div>
                 <div class="form-group">
                   <label for="checkout-email">Email для чека <span class="required-mark">*</span></label>
@@ -1291,7 +1291,6 @@
             <section
               v-if="SELF_PICKUP_AVAILABLE && deliveryType === 'self_pickup'"
               class="pickup-map-card"
-              data-native-cursor
               aria-label="Карта пункта самовывоза Коворкинг-М1"
             >
               <iframe
@@ -1578,9 +1577,9 @@
                   <label for="checkout-phone">Телефон <span class="required-mark">*</span></label>
                   <div class="checkout-glass-field" :class="{ 'checkout-glass-field--error': showValidationErrors && (isPhoneMissing || isPhoneInvalid || serverFieldError === 'customerPhone') }">
                     <img src="/checkout-assets/icon-phone.svg" alt="" aria-hidden="true">
-                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" placeholder="+7 966 179-00-13" autocomplete="tel" required>
+                    <input id="checkout-phone" ref="phoneInputRef" v-model="customer.phone" @input="markCustomerTouched('phone')" type="tel" v-phone-mask placeholder="+7 (999) 123-45-67" autocomplete="tel" required>
                   </div>
-                  <p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 999 999-99-99</p>
+                  <p v-if="showValidationErrors && isPhoneInvalid" class="field-error">Укажите телефон в формате +7 (999) 123-45-67</p>
                 </div>
                 <div class="form-group">
                   <label for="checkout-email">Email для чека <span class="required-mark">*</span></label>
@@ -1905,6 +1904,7 @@
 </template>
 
 <script setup>
+import { normalizeRussianPhone } from '../../../shared/phone.mjs'
 import { unambiguousCity } from '../utils/citySelection'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import CheckoutGift from '../components/checkout/CheckoutGift.vue'
@@ -2026,24 +2026,6 @@ function getStoredAttribution() {
   } catch {
     return {}
   }
-}
-
-function normalizeRussianPhone(value) {
-  const digits = String(value || '').replace(/\D/g, '')
-
-  if (digits.length === 11 && digits.startsWith('8')) {
-    return `+7${digits.slice(1)}`
-  }
-
-  if (digits.length === 11 && digits.startsWith('7')) {
-    return `+${digits}`
-  }
-
-  if (digits.length === 10 && digits.startsWith('9')) {
-    return `+7${digits}`
-  }
-
-  return null
 }
 
 const customer = ref({ name: '', phone: '', email: '', comment: '' })
@@ -3751,7 +3733,7 @@ function getValidationErrors() {
   if (!String(customer.value.phone || '').trim()) {
     errors.push('Укажите телефон')
   } else if (!normalizeRussianPhone(customer.value.phone)) {
-    errors.push('Укажите телефон в формате +7 999 999-99-99')
+    errors.push('Укажите телефон в формате +7 (999) 123-45-67')
   }
   if (!String(customer.value.email || '').trim()) {
     errors.push('Укажите email')
@@ -4025,7 +4007,7 @@ async function placeOrder() {
 
   const orderPhone = normalizedCustomerPhone.value
   if (!orderPhone) {
-    validationErrors.value = ['Укажите телефон в формате +7 999 999-99-99']
+    validationErrors.value = ['Укажите телефон в формате +7 (999) 123-45-67']
     scrollToFirstInvalidField()
     return
   }
@@ -4492,7 +4474,7 @@ function wizardContactErrors() {
   const errors=[]
   if (isNameMissing.value) errors.push('Укажите имя')
   if (isPhoneMissing.value) errors.push('Укажите телефон')
-  else if (isPhoneInvalid.value) errors.push('Укажите телефон в формате +7 999 999-99-99')
+  else if (isPhoneInvalid.value) errors.push('Укажите телефон в формате +7 (999) 123-45-67')
   if (isEmailMissing.value) errors.push('Укажите email')
   else if (isEmailInvalid.value) errors.push('Укажите корректный email для чека')
   return errors

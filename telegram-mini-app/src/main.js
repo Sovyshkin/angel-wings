@@ -1,3 +1,4 @@
+import { phoneMask } from '../../shared/phoneMask.mjs'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import axios from 'axios'
@@ -9,6 +10,7 @@ import './assets/mini.css'
 
 const pinia = createPinia()
 const app = createApp(App)
+app.directive('phone-mask', phoneMask)
 app.use(pinia)
 app.use(router)
 

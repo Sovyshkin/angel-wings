@@ -790,14 +790,14 @@
                 <input
                   ref="phoneInputRef"
                   v-model="customer.phone"
-                  type="tel"
+                  type="tel" v-phone-mask
                   class="input"
                   :class="{ 'input--error': showValidationErrors && (isPhoneMissing || isPhoneInvalid || serverFieldError === 'customerPhone') }"
-                  placeholder="+7 966 179-00-13"
+                  placeholder="+7 (999) 123-45-67"
                   required
                 >
                 <p v-if="showValidationErrors && isPhoneInvalid" class="field-error">
-                  Укажите телефон в формате +7 999 999-99-99
+                  Укажите телефон в формате +7 (999) 123-45-67
                 </p>
               </div>
               <div class="form-group">
@@ -1025,6 +1025,7 @@
 </template>
 
 <script setup>
+import { normalizeRussianPhone } from '../../../shared/phone.mjs'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import CheckoutGift from '../components/CheckoutGift.vue'
 import { useCheckoutGift } from '../composables/useCheckoutGift'
@@ -1108,24 +1109,6 @@ function getStoredAttribution() {
   } catch {
     return {}
   }
-}
-
-function normalizeRussianPhone(value) {
-  const digits = String(value || '').replace(/\D/g, '')
-
-  if (digits.length === 11 && digits.startsWith('8')) {
-    return `+7${digits.slice(1)}`
-  }
-
-  if (digits.length === 11 && digits.startsWith('7')) {
-    return `+${digits}`
-  }
-
-  if (digits.length === 10 && digits.startsWith('9')) {
-    return `+7${digits}`
-  }
-
-  return null
 }
 
 const customer = ref({ name: '', phone: '', email: '', comment: '' })
@@ -2364,7 +2347,7 @@ function getValidationErrors() {
   if (!String(customer.value.phone || '').trim()) {
     errors.push('Укажите телефон')
   } else if (!normalizeRussianPhone(customer.value.phone)) {
-    errors.push('Укажите телефон в формате +7 999 999-99-99')
+    errors.push('Укажите телефон в формате +7 (999) 123-45-67')
   }
   if (!String(customer.value.email || '').trim()) {
     errors.push('Укажите email')
@@ -2630,7 +2613,7 @@ async function placeOrder() {
 
   const orderPhone = normalizedCustomerPhone.value
   if (!orderPhone) {
-    validationErrors.value = ['Укажите телефон в формате +7 999 999-99-99']
+    validationErrors.value = ['Укажите телефон в формате +7 (999) 123-45-67']
     scrollToFirstInvalidField()
     return
   }

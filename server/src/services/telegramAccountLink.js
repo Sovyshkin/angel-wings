@@ -159,7 +159,10 @@ export async function linkTelegramAccount(prisma, { sourceId, targetId, telegram
     await tx.user.update({ where: { id: source.id }, data: { role: 'DELETED', telegramId: null, pointsBalance: 0 } })
     return tx.user.update({
       where: { id: target.id },
-      data: { telegramId, telegramPhotoUrl: photoUrl || source.telegramPhotoUrl || target.telegramPhotoUrl || null, emailVerified: true }
+      data: {
+        telegramId, telegramPhotoUrl: photoUrl || source.telegramPhotoUrl || target.telegramPhotoUrl || null,
+        emailVerified: true, ageConfirmedAt: target.ageConfirmedAt ?? source.ageConfirmedAt
+      }
     })
   })
 }

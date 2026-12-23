@@ -93,7 +93,7 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Номер</label>
-              <input v-model="form.phone" class="input" type="tel" placeholder="+7 999 000-00-00">
+              <input v-model="form.phone" class="input" type="tel" v-phone-mask placeholder="+7 (999) 123-45-67">
             </div>
             <div class="form-group">
               <label class="form-label">Telegram</label>

@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import jwt from 'jsonwebtoken'
 import crypto from 'node:crypto'
 import { PrismaClient } from '@prisma/client'
-import { authenticate, isAdminPanelRole } from '../middleware/auth.js'
+import { authenticate, authenticateAgeConfirmation, isAdminPanelRole } from '../middleware/auth.js'
 import { isCustomAdminRole } from '../utils/adminPermissions.js'
 import { validatePasswordPolicy } from '../utils/passwordPolicy.js'
 import emailService, { generateEmailCode, hashEmailCode } from '../services/email.js'
@@ -715,6 +715,24 @@ router.post('/reset-password', async (req, res, next) => {
     })
 
     res.json({ message: 'Пароль успешно обновлён. Теперь можно войти с новым паролем.' })
+  } catch (error) {
+    next(error)
+  }
+})
+
+router.get('/age-confirmation', authenticate, (req, res) => {
+  res.set('Cache-Control', 'no-store').json({ confirmed: Boolean(req.user.ageConfirmedAt) })
+})
+
+router.put('/age-confirmation', authenticateAgeConfirmation, async (req, res, next) => {
+  if (req.body?.confirmed !== true) return res.status(400).json({ error: 'Подтвердите, что вам есть 18 лет' })
+
+  try {
+    await prisma.user.updateMany({
+      where: { id: req.user.id, ageConfirmedAt: null, role: { not: 'DELETED' } },
+      data: { ageConfirmedAt: new Date() }
+    })
+    res.set('Cache-Control', 'no-store').json({ confirmed: true })
   } catch (error) {
     next(error)
   }

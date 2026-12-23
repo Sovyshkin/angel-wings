@@ -63,9 +63,9 @@
               <label for="phone">Телефон</label>
               <input 
                 id="phone" 
-                type="tel" 
+                type="tel" v-phone-mask
                 v-model="form.phone" 
-                placeholder="+7 (___) ___-__-__"
+                placeholder="+7 (999) 123-45-67"
                 class="input"
               />
             </div>

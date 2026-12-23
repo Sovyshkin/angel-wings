@@ -1,6 +1,8 @@
 <template>
+    <AgeGate @update:blocked="ageGateBlocked = $event" />
     <div
       class="app"
+      :inert="ageGateBlocked"
       :class="[
         `app--molecule-${moleculeTransition.stage}`,
         {
@@ -17,27 +19,6 @@
     <PointsCampaignClaim :enabled="authStore.isAuthenticated" @claimed="checkPointNotifications" />
     <MarketingNotice :enabled="authStore.isAuthenticated" />
     <CookieConsent />
-    <div ref="cursorRoot" class="cursor-goo" aria-hidden="true">
-      <svg class="cursor-goo__filter" width="0" height="0" focusable="false">
-        <defs>
-          <filter id="cursor-goo-filter">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="8" result="blur" />
-            <feColorMatrix
-              in="blur"
-              mode="matrix"
-              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 28 -11"
-              result="goo"
-            />
-            <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-          </filter>
-        </defs>
-      </svg>
-      <span
-        v-for="(_, index) in cursorDots"
-        :key="index"
-        :ref="el => setCursorDotRef(el, index)"
-      ></span>
-    </div>
     <div
       v-if="pointsToast"
       class="points-toast"
@@ -524,11 +505,13 @@ import WinterHeaderDecor from './components/WinterHeaderDecor.vue'
 import { useAuthStore } from './store/auth'
 import PageLoader from './components/PageLoader.vue'
 import CookieConsent from './components/CookieConsent.vue'
+import AgeGate from './components/AgeGate.vue'
 import { moleculeTransition } from './composables/moleculeTransition'
 
 const cartStore = useCartStore()
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
+const ageGateBlocked = ref(true)
 const route = useRoute()
 useWinterScrollPhysics(true)
 const router = useRouter()
@@ -563,9 +546,6 @@ const activeGlobalDockIndex = computed(() => {
 })
 
 const mobileMenuOpen = ref(false)
-const cursorRoot = ref(null)
-const cursorDotRefs = ref([])
-const cursorDots = Array.from({ length: 8 })
 const pointsToast = ref(null)
 const pointsToastClosing = ref(false)
 const personalPromoToast = ref(null)
@@ -575,8 +555,6 @@ const telegramChatOpen = ref(false)
 const ATTRIBUTION_STORAGE_KEY = 'angel_wings_attribution'
 const ATTRIBUTION_KEYS = ['aw_m', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'direct_campaign_id', 'direct_group_id', 'direct_ad_id', 'direct_phrase_id', 'yclid']
 const SCROLL_RESTORE_STORAGE_KEY = 'angel_wings_scroll_restore'
-let cursorFrameId = 0
-let removeCursorMoveListener = null
 let removePageActivityListener = null
 let removeTelegramWidgetListeners = null
 let removeRouteRecoveryListeners = null
@@ -691,12 +669,6 @@ const getInitials = computed(() => {
   if (!authStore.user?.name) return '?'
   return authStore.user.name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2)
 })
-
-function setCursorDotRef(el, index) {
-  if (el) {
-    cursorDotRefs.value[index] = el
-  }
-}
 
 function captureAttributionFromUrl() {
   const params = new URLSearchParams(window.location.search)
@@ -893,143 +865,6 @@ onMounted(() => {
     document.removeEventListener('visibilitychange', recoverRouteOnVisibilityChange)
     window.removeEventListener('pageshow', recoverRouteFromPageCache)
   }
-
-  const canUseCustomCursor =
-    window.matchMedia('(min-width: 1024px) and (pointer: fine)').matches &&
-    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-
-  if (!canUseCustomCursor || !cursorRoot.value) {
-    document.documentElement.classList.remove('has-goo-cursor')
-    document.documentElement.classList.remove('is-goo-cursor-visible')
-    return
-  }
-
-  document.documentElement.classList.add('has-goo-cursor')
-
-  const dots = cursorDots.map((_, index) => ({
-    x: window.innerWidth / 2,
-    y: window.innerHeight / 2,
-    scale: Math.max(0.58, 1 - index * 0.032)
-  }))
-  const mouse = {
-    x: window.innerWidth / 2,
-    y: window.innerHeight / 2
-  }
-  const nativeCursorSelector = '[data-native-cursor]'
-  let cursorStarted = false
-
-  const stopCursorLoop = () => {
-    if (cursorFrameId) {
-      window.cancelAnimationFrame(cursorFrameId)
-      cursorFrameId = 0
-    }
-    cursorStarted = false
-  }
-
-  const pauseCursorForScroll = () => {
-    // Keep the custom cursor alive during wheel and programmatic scrolling.
-    // Hiding it here caused a visible switch back to the native cursor.
-  }
-
-  const onPointerMove = (event) => {
-    if (event.pointerType === 'touch') return
-    mouse.x = event.clientX
-    mouse.y = event.clientY
-
-    if (document.hidden || !document.hasFocus()) {
-      cursorRoot.value?.classList.remove('is-visible')
-      document.documentElement.classList.remove('is-goo-cursor-visible')
-      stopCursorLoop()
-      return
-    }
-    if (event.target?.closest?.(nativeCursorSelector)) {
-      cursorRoot.value?.classList.remove('is-visible')
-      document.documentElement.classList.remove('is-goo-cursor-visible')
-      return
-    }
-    cursorRoot.value?.classList.add('is-visible')
-    document.documentElement.classList.add('is-goo-cursor-visible')
-
-    if (!cursorStarted) {
-      cursorStarted = true
-      renderCursor()
-    }
-  }
-
-  const onPointerOver = (event) => {
-    if (event.pointerType === 'touch') return
-    if (event.target?.closest?.(nativeCursorSelector)) {
-      cursorRoot.value?.classList.remove('is-visible')
-      document.documentElement.classList.remove('is-goo-cursor-visible')
-    }
-  }
-
-  const onPointerOut = (event) => {
-    if (event.pointerType === 'touch') return
-    const fromNativeCursor = event.target?.closest?.(nativeCursorSelector)
-    const toNativeCursor = event.relatedTarget?.closest?.(nativeCursorSelector)
-    if (fromNativeCursor && !toNativeCursor) {
-      cursorRoot.value?.classList.add('is-visible')
-      document.documentElement.classList.add('is-goo-cursor-visible')
-    }
-  }
-
-  const renderCursor = () => {
-    if (document.hidden || !document.hasFocus()) {
-      cursorRoot.value?.classList.remove('is-visible')
-      document.documentElement.classList.remove('is-goo-cursor-visible')
-      stopCursorLoop()
-      return
-    }
-
-    let x = mouse.x
-    let y = mouse.y
-
-    dots.forEach((dot, index) => {
-      const element = cursorDotRefs.value[index]
-      const easing = index === 0 ? 0.74 : 0.56
-      const maxSegmentDistance = 8
-
-      dot.x += (x - dot.x) * easing
-      dot.y += (y - dot.y) * easing
-
-      if (index > 0) {
-        const dx = dot.x - x
-        const dy = dot.y - y
-        const distance = Math.hypot(dx, dy)
-
-        if (distance > maxSegmentDistance) {
-          const ratio = maxSegmentDistance / distance
-          dot.x = x + dx * ratio
-          dot.y = y + dy * ratio
-        }
-      }
-
-      if (element) {
-        element.style.transform = `translate3d(${dot.x}px, ${dot.y}px, 0) translate(-50%, -50%) scale(${dot.scale})`
-      }
-
-      x = dot.x
-      y = dot.y
-    })
-
-    cursorFrameId = window.requestAnimationFrame(renderCursor)
-  }
-
-  window.addEventListener('pointermove', onPointerMove, { passive: true })
-  window.addEventListener('scroll', pauseCursorForScroll, { passive: true })
-  document.addEventListener('pointerover', onPointerOver, { passive: true })
-  document.addEventListener('pointerout', onPointerOut, { passive: true })
-  window.addEventListener('blur', stopCursorLoop)
-  document.addEventListener('visibilitychange', stopCursorLoop)
-  removeCursorMoveListener = () => {
-    window.removeEventListener('pointermove', onPointerMove)
-    window.removeEventListener('scroll', pauseCursorForScroll)
-    document.removeEventListener('pointerover', onPointerOver)
-    document.removeEventListener('pointerout', onPointerOut)
-    window.removeEventListener('blur', stopCursorLoop)
-    document.removeEventListener('visibilitychange', stopCursorLoop)
-  }
 })
 
 watch(() => authStore.isAuthenticated, () => {
@@ -1038,12 +873,6 @@ watch(() => authStore.isAuthenticated, () => {
 })
 
 onBeforeUnmount(() => {
-  if (cursorFrameId) {
-    window.cancelAnimationFrame(cursorFrameId)
-  }
-  if (removeCursorMoveListener) {
-    removeCursorMoveListener()
-  }
   if (removePageActivityListener) {
     removePageActivityListener()
   }
@@ -1053,8 +882,6 @@ onBeforeUnmount(() => {
   if (removeRouteRecoveryListeners) {
     removeRouteRecoveryListeners()
   }
-  document.documentElement.classList.remove('has-goo-cursor')
-  document.documentElement.classList.remove('is-goo-cursor-visible')
   document.documentElement.classList.remove('is-page-inactive')
   document.documentElement.classList.remove('is-page-scrolling')
 })
@@ -1092,41 +919,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style>
-@media (min-width: 1024px) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-  html.has-goo-cursor.is-goo-cursor-visible,
-  html.has-goo-cursor.is-goo-cursor-visible * {
-    cursor: none !important;
-  }
-
-  html.has-goo-cursor.is-goo-cursor-visible [data-native-cursor],
-  html.has-goo-cursor.is-goo-cursor-visible [data-native-cursor] iframe {
-    cursor: auto !important;
-  }
-
-  html.has-goo-cursor.is-goo-cursor-visible [data-native-cursor] a,
-  html.has-goo-cursor.is-goo-cursor-visible [data-native-cursor] button {
-    cursor: pointer !important;
-  }
-}
-
-.cursor-goo {
-  position: fixed;
-  inset: 0;
-  z-index: 999999;
-  display: block;
-  pointer-events: none;
-  opacity: 0;
-  overflow: hidden;
-  filter: url("#cursor-goo-filter");
-  mix-blend-mode: difference;
-  transition: opacity 0.16s ease;
-  contain: strict;
-}
-
-.cursor-goo.is-visible {
-  opacity: 1;
-}
-
 .points-toast {
   position: fixed;
   right: 1.25rem;
@@ -1284,50 +1076,12 @@ onBeforeUnmount(() => {
   }
 }
 
-html.is-page-inactive .cursor-goo {
-  opacity: 0 !important;
-}
-
 html.is-page-inactive *,
 html.is-page-inactive *::before,
 html.is-page-inactive *::after {
   animation-play-state: paused !important;
 }
 
-.cursor-goo__filter {
-  position: absolute;
-  width: 0;
-  height: 0;
-}
-
-.cursor-goo span {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: block;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: none;
-  will-change: transform;
-  transform: translate3d(-100px, -100px, 0);
-}
-
-[data-theme="light"] .cursor-goo {
-  mix-blend-mode: normal;
-}
-
-[data-theme="light"] .cursor-goo span {
-  background: #11131c;
-  box-shadow: none;
-}
-
-@media (pointer: coarse), (max-width: 1023px), (prefers-reduced-motion: reduce) {
-  .cursor-goo {
-    display: none;
-  }
-}
 </style>
 
 <style scoped>

@@ -114,7 +114,7 @@
             </label>
             <label>
               Телефон
-              <input v-model.trim="form.phone" type="tel" placeholder="+7 999 123-45-67">
+              <input v-model.trim="form.phone" type="tel" v-phone-mask placeholder="+7 (999) 123-45-67">
             </label>
             <label>
               Telegram

@@ -1,3 +1,4 @@
+import { normalizeRussianPhone } from '../../../shared/phone.mjs'
 import express from 'express'
 import { PrismaClient } from '@prisma/client'
 import cdek from '../services/cdek.js'
@@ -106,24 +107,6 @@ async function getCdekBoxes() {
     maxWeight: Number(box.maxWeight),
     price: Number(box.price)
   }))
-}
-
-function normalizeRussianPhone(value) {
-  const digits = String(value || '').replace(/\D/g, '')
-
-  if (digits.length === 11 && digits.startsWith('8')) {
-    return `+7${digits.slice(1)}`
-  }
-
-  if (digits.length === 11 && digits.startsWith('7')) {
-    return `+${digits}`
-  }
-
-  if (digits.length === 10 && digits.startsWith('9')) {
-    return `+7${digits}`
-  }
-
-  return null
 }
 
 // ==================== КАЛЬКУЛЯТОР ====================
@@ -521,7 +504,7 @@ router.post('/orders', async (req, res) => {
     const normalizedRecipientPhone = normalizeRussianPhone(recipient_phone)
     if (!normalizedRecipientPhone) {
       return res.status(400).json({
-        error: 'Укажите корректный телефон получателя в формате +7 999 999-99-99'
+        error: 'Укажите корректный телефон получателя в формате +7 (999) 123-45-67'
       })
     }
 

@@ -31,13 +31,13 @@ test('order filters combine, paginate, preserve global search and match exports'
     const product = await db.product.create({ data: { title: 'Товар фильтра', slug: 'filter-product', description: '', price: 500, categories: { connect: { id: category.id } } } })
     const baseOrder = { customerName: 'Клиент', customerEmail: user.email, customerPhone: '+79991234567' }
     const first = await db.order.create({ data: {
-      ...baseOrder, userId: user.id, origin: 'ADMIN_MANUAL', status: 'PROCESSING', paymentStatus: 'PAID', paymentType: 'sbp',
+      ...baseOrder, customerPhone: '8 (999) 123-45-67', userId: user.id, origin: 'ADMIN_MANUAL', status: 'PROCESSING', paymentStatus: 'PAID', paymentType: 'sbp',
       total: 1500, deliveryPrice: 500, deliveryTariffCode: 136, deliveryTariffName: 'СДЭК', deliveryCity: 'Казань', cdekOrderUuid: 'filter-cdek',
       createdAt: new Date('2020-01-01'), editVersion: 1, utmSource: 'yandex',
       items: { create: [{ productId: product.id, price: 500, quantity: 2, dosage: '10 мг', adminAddedById: user.id }] }
     } })
     const second = await db.order.create({ data: {
-      ...baseOrder, userId: user.id, status: 'PENDING', paymentStatus: 'PENDING', paymentType: 'card', promoCodeId: promo.id,
+      ...baseOrder, customerPhone: '999 123 45 67', userId: user.id, status: 'PENDING', paymentStatus: 'PENDING', paymentType: 'card', promoCodeId: promo.id,
       total: 2690, deliveryPrice: 690, deliveryTariffName: 'Курьер по Москве (внутренняя доставка)', deliveryCity: 'Москва',
       items: { create: [{ productId: product.id, price: 2000, quantity: 1 }] }
     } })
@@ -60,6 +60,11 @@ test('order filters combine, paginate, preserve global search and match exports'
     assert.deepEqual(ids(await get({ registered: 'no', quantityMin: '3', quantityMax: '3', favorites: 'true' })), [third.id])
     assert.deepEqual(ids(await get({ paymentTypes: 'sbp', dosage: '10 мг', productId: String(product.id) })), [first.id])
     assert.deepEqual(ids(await get({ q: 'казань', dateFrom: '2026-01-01', dateTo: '2026-01-02', origin: 'ADMIN_MANUAL' })), [first.id])
+    for (const q of ['+7 (999) 123-45-67', '89991234567', '9991234567', '1234567']) {
+      assert.deepEqual(ids(await get({ q })).sort(), [first.id, second.id, third.id].sort(), q)
+    }
+    assert.deepEqual(ids(await get({ q: '+79991234567', origin: 'ADMIN_MANUAL' })), [first.id])
+    assert.deepEqual(ids(await get({ q: `#${second.id}` })), [second.id])
     assert.equal((await get({ dateFrom: '2026-01-01', dateTo: '2026-01-02', origin: 'ADMIN_MANUAL' })).total, 0)
     const page = await get({ paymentStatuses: 'PAID', statuses: 'PROCESSING,CANCELLED', limit: '1' })
     assert.equal(page.total, 2)

@@ -4,7 +4,7 @@ import { isCustomAdminRole, parsePermissions, sectionsForAdminRequest } from '..
 
 const prisma = new PrismaClient()
 
-export const authenticate = async (req, res, next) => {
+const authenticateRequest = async (req, res, next, { selfAgeConfirmation = false } = {}) => {
   const authHeader = req.headers.authorization
 
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -28,7 +28,7 @@ export const authenticate = async (req, res, next) => {
     
     const user = await prisma.user.findUnique({
       where: { id: decoded.userId },
-      select: { id: true, telegramId: true, telegramPhotoUrl: true, email: true, name: true, role: true, phone: true, address: true, pointsBalance: true, partnerBindingDisabled: true, emailVerified: true, marketingConsentAt: true, marketingUnsubscribedAt: true, createdAt: true }
+      select: { id: true, telegramId: true, telegramPhotoUrl: true, email: true, name: true, role: true, phone: true, address: true, pointsBalance: true, partnerBindingDisabled: true, emailVerified: true, marketingConsentAt: true, marketingUnsubscribedAt: true, createdAt: true, ageConfirmedAt: true }
     })
     
     if (!user || user.role === 'DELETED' || (user.telegramId && user.email.endsWith('.invalid'))) {
@@ -37,7 +37,7 @@ export const authenticate = async (req, res, next) => {
     
     req.user = user
     req.auth = decoded
-    if (user.role === 'OBSERVER' && !['GET', 'HEAD'].includes(req.method)) {
+    if (user.role === 'OBSERVER' && !selfAgeConfirmation && !['GET', 'HEAD'].includes(req.method)) {
       return res.status(403).json({ error: 'Наблюдатель может только просматривать данные' })
     }
     if (isCustomAdminRole(user.role) && decoded.adminPanel === true) {
@@ -50,6 +50,9 @@ export const authenticate = async (req, res, next) => {
     next(error)
   }
 }
+
+export const authenticate = (req, res, next) => authenticateRequest(req, res, next)
+export const authenticateAgeConfirmation = (req, res, next) => authenticateRequest(req, res, next, { selfAgeConfirmation: true })
 
 export const requireAdmin = (req, res, next) => {
   if (req.user.role === 'ADMIN') return next()

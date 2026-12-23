@@ -209,7 +209,7 @@
 
           <div class="form-group">
             <label class="form-label">Телефон</label>
-            <input type="tel" v-model="form.phone" class="input" placeholder="+7 (999) 123-45-67">
+            <input type="tel" v-phone-mask v-model="form.phone" class="input" placeholder="+7 (999) 123-45-67">
           </div>
 
           <div v-if="error" class="error-message">{{ error }}</div>

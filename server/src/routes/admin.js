@@ -33,6 +33,7 @@ import { resolveManualOrderPromo, claimManualOrderPromo } from '../utils/manualO
 import { isActivePartner, isRetiredPartner } from '../utils/promoEligibility.js'
 import { isCustomAdminRole } from '../utils/adminPermissions.js'
 import { applyOrderFilters, applyOrderSearch } from '../utils/orderFilters.js'
+import { normalizeRussianPhone } from '../../../shared/phone.mjs'
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from '../utils/searchText.js'
 
 const router = Router()
@@ -1335,7 +1336,8 @@ router.post('/orders', authenticate, requireAdmin, async (req, res, next) => {
     if (products.length !== productIds.length) return res.status(400).json({ error: 'Один из товаров не найден' })
     const customerName = String(req.body.customerName || user?.name || '').trim()
     const customerEmail = String(req.body.customerEmail ?? user?.email ?? '').trim()
-    const customerPhone = String(req.body.customerPhone || user?.phone || '').trim()
+    const rawPhone = String(req.body.customerPhone || user?.phone || '').trim()
+    const customerPhone = normalizeRussianPhone(rawPhone) || rawPhone
     if (!customerName || !customerPhone) return res.status(400).json({ error: 'Укажите имя и телефон клиента' })
     if ([customerName, customerPhone].some(value => value.length > 500)) return res.status(400).json({ error: 'Проверьте данные клиента' })
     const normalizedItems = items.map(item => ({ productId: Number(item.productId), quantity: Number(item.quantity), price: Number(item.price), dosage: String(item.dosage || '').trim() || null }))
@@ -2005,6 +2007,9 @@ router.put('/orders/:id', authenticate, requireAdmin, async (req, res, next) => 
       }
       if (previous.cdekOrderUuid && ['customerName', 'customerEmail', 'customerPhone', 'shippingAddress', 'deliveryTariffCode', 'deliveryTariffName', 'deliveryCity', 'deliveryPickupPoint', 'deliveryPickupName'].some(field => data[field] !== undefined && data[field] !== previous[field])) {
         throw Object.assign(new Error('Данные доставки уже переданы в СДЭК. Измените их сначала в СДЭК'), { status: 409 })
+      }
+      if (data.customerPhone && data.customerPhone !== previous.customerPhone) {
+        data.customerPhone = normalizeRussianPhone(data.customerPhone) || data.customerPhone
       }
       if (wantsItems) {
         if (['CANCELLED', 'RETURNED'].includes(previous.status)) {

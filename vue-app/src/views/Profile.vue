@@ -294,7 +294,7 @@
                 </div>
                 <div class="form-group">
                   <label>Телефон</label>
-                  <input v-model="editForm.phone" type="tel" class="input" placeholder="+7 (999) 999-99-99">
+                  <input v-model="editForm.phone" type="tel" v-phone-mask class="input" placeholder="+7 (999) 999-99-99">
                 </div>
                 <div class="form-group">
                   <label>Адрес доставки</label>

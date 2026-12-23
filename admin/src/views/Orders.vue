@@ -387,7 +387,7 @@
             <div class="edit-grid manual-customer-fields">
               <label>Имя<input v-model.trim="manualDraft.customerName" class="input" required placeholder="Имя получателя"></label>
               <label>Email (необязательно)<input v-model.trim="manualDraft.customerEmail" class="input" type="text" inputmode="email" placeholder="email@example.com"></label>
-              <label>Телефон<input v-model.trim="manualDraft.customerPhone" class="input" type="tel" required placeholder="+7 999 999-99-99"></label>
+              <label>Телефон<input v-model.trim="manualDraft.customerPhone" class="input" type="tel" v-phone-mask required placeholder="+7 (999) 123-45-67"></label>
             </div>
           </section>
 
@@ -558,7 +558,7 @@
           <div class="edit-grid">
             <label>Имя<input v-model.trim="orderDraft.customerName" class="input" required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>{{ selectedOrder.origin === 'ADMIN_MANUAL' ? 'Email (необязательно)' : 'Email' }}<input v-model.trim="orderDraft.customerEmail" class="input" :type="selectedOrder.origin === 'ADMIN_MANUAL' ? 'text' : 'email'" inputmode="email" :required="selectedOrder.origin !== 'ADMIN_MANUAL'" :maxlength="selectedOrder.origin === 'ADMIN_MANUAL' ? undefined : 500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
-            <label>Телефон<input v-model.trim="orderDraft.customerPhone" class="input" type="tel" required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
+            <label>Телефон<input v-model.trim="orderDraft.customerPhone" class="input" type="tel" v-phone-mask required maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>Город<input v-model.trim="orderDraft.deliveryCity" class="input" maxlength="500" :disabled="Boolean(selectedOrder.cdekOrderUuid)"></label>
             <label>Тариф доставки<input v-model.trim="orderDraft.deliveryTariffName" class="input" maxlength="500" :disabled="!canEditOrderAmount"></label>
             <label>Код тарифа<input v-model.number="orderDraft.deliveryTariffCode" class="input" type="number" min="0" :disabled="!canEditOrderAmount"></label>

@@ -1,5 +1,6 @@
 import { getOrderDisplayTotal } from './orderDisplayTotal.js'
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from './searchText.js'
+import { normalizeRussianPhone, phoneDigits } from '../../../shared/phone.mjs'
 
 const fail = message => { throw Object.assign(new Error(message), { status: 400 }) }
 const value = (query, key) => String(query[key] ?? '').trim()
@@ -99,20 +100,34 @@ export async function applyOrderFilters(db, query, base = {}) {
 export async function applyOrderSearch(db, where, input) {
   const search = String(input || '').trim()
   if (!search) return where
-  const numericId = Number.parseInt(search.replace(/^#/, ''), 10)
-  const digits = search.replace(/\D/g, '')
+  const id = /^#?\d+$/.test(search) ? Number(search.replace(/^#/, '')) : 0
+  const numericId = id > 0 && id <= 2147483647 ? id : null
+  if (/^#\d+$/.test(search)) return and(where, [{ id: numericId ?? 0 }])
+  const digits = phoneDigits(search)
+  const isPhoneQuery = digits.length >= 4 && /^[+\d\s().\-–—]+$/.test(search)
+  const normalizedPhone = isPhoneQuery ? normalizeRussianPhone(search) : null
+  const matchesPhone = phone => {
+    if (!isPhoneQuery) return false
+    if (normalizedPhone) return normalizeRussianPhone(phone) === normalizedPhone
+    return phoneDigits(phone).includes(digits) || phoneDigits(normalizeRussianPhone(phone)).includes(digits)
+  }
   const fields = ['customerName', 'customerEmail', 'customerPhone', 'shippingAddress', 'deliveryTariffName', 'deliveryCity', 'deliveryPickupPoint', 'deliveryPickupName', 'paymentStatus', 'status', 'paymentId', 'cdekOrderUuid']
   const promos = await db.promoCode.findMany({ select: { id: true, code: true } })
   const promoIds = promos.filter(p => matchesAnySearchText(normalizeSearchText(search), [p.code])).map(p => p.id)
   if (needsUnicodeSearch(search)) {
     const candidates = await db.order.findMany({ where, select: { id: true, promoCodeId: true, ...Object.fromEntries(fields.map(f => [f, true])) } })
-    const ids = candidates.filter(order => order.id === numericId || (digits && String(order.customerPhone || '').includes(digits)) || promoIds.includes(order.promoCodeId) || matchesAnySearchText(normalizeSearchText(search), fields.map(f => order[f]))).map(o => o.id)
+    const ids = candidates.filter(order => order.id === numericId || matchesPhone(order.customerPhone) || (digits && String(order.customerPhone || '').includes(digits)) || promoIds.includes(order.promoCodeId) || matchesAnySearchText(normalizeSearchText(search), fields.map(f => order[f]))).map(o => o.id)
     return and(where, [{ id: { in: ids } }])
   }
+  const phoneMatches = isPhoneQuery
+    ? (await db.order.findMany({ where, select: { id: true, customerPhone: true } }))
+      .filter(order => matchesPhone(order.customerPhone)).map(order => order.id)
+    : []
   return and(where, [{ OR: [
-    ...(Number.isFinite(numericId) ? [{ id: numericId }] : []),
+    ...(numericId !== null ? [{ id: numericId }] : []),
     ...fields.map(field => ({ [field]: { contains: ['status', 'paymentStatus'].includes(field) ? search.toUpperCase() : search } })),
     ...(digits ? [{ customerPhone: { contains: digits } }] : []),
+    ...(phoneMatches.length ? [{ id: { in: phoneMatches } }] : []),
     ...(promoIds.length ? [{ promoCodeId: { in: promoIds } }] : [])
   ] }])
 }
