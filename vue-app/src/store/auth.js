@@ -26,12 +26,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (data.requiresLoginVerification) {
         return data
       }
-      user.value = data.user
-      token.value = data.token
-      localStorage.setItem('peptidi_user', JSON.stringify(data.user))
-      persistMarketingConsent(data.user)
-      localStorage.setItem('peptidi_token', data.token)
-      axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`
+      setAuth(data.token, data.user)
       return data
     } catch (e) {
       if (e.response?.data?.code === 'EMAIL_NOT_VERIFIED') {
@@ -75,12 +70,7 @@ export const useAuthStore = defineStore('auth', () => {
       if (data.requiresEmailVerification) {
         return data
       }
-      user.value = data.user
-      token.value = data.token
-      localStorage.setItem('peptidi_user', JSON.stringify(data.user))
-      persistMarketingConsent(data.user)
-      localStorage.setItem('peptidi_token', data.token)
-      axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`
+      setAuth(data.token, data.user)
       return data
     } catch (e) {
       const message = e.response?.data?.error || e.response?.data?.message || e.message || 'Ошибка регистрации'
@@ -89,23 +79,24 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   function setAuth(newToken, newUser) {
-    token.value = newToken || ''
-    user.value = newUser || null
-
-    if (token.value) {
-      localStorage.setItem('peptidi_token', token.value)
-      axios.defaults.headers.common['Authorization'] = `Bearer ${token.value}`
+    // Session watchers may make authenticated requests as soon as the token changes.
+    if (newToken) {
+      localStorage.setItem('peptidi_token', newToken)
+      axios.defaults.headers.common['Authorization'] = `Bearer ${newToken}`
     } else {
       localStorage.removeItem('peptidi_token')
       delete axios.defaults.headers.common['Authorization']
     }
 
-    if (user.value) {
-      localStorage.setItem('peptidi_user', JSON.stringify(user.value))
-      persistMarketingConsent(user.value)
+    if (newUser) {
+      localStorage.setItem('peptidi_user', JSON.stringify(newUser))
+      persistMarketingConsent(newUser)
     } else {
       localStorage.removeItem('peptidi_user')
     }
+
+    user.value = newUser || null
+    token.value = newToken || ''
   }
 
   async function verifyEmail(email, code, options = {}) {
@@ -115,12 +106,7 @@ export const useAuthStore = defineStore('auth', () => {
       purpose: options.purpose || 'email_verification',
       challengeToken: options.challengeToken || undefined
     })
-    user.value = data.user
-    token.value = data.token
-    localStorage.setItem('peptidi_user', JSON.stringify(data.user))
-    persistMarketingConsent(data.user)
-    localStorage.setItem('peptidi_token', data.token)
-    axios.defaults.headers.common['Authorization'] = `Bearer ${data.token}`
+    setAuth(data.token, data.user)
     return data
   }
 

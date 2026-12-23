@@ -82,7 +82,9 @@ watch(sessionToken, async (token, _, onCleanup) => {
     })
     if (!request.signal.aborted) confirmed.value = data.confirmed === true
   } catch (cause) {
-    if (!request.signal.aborted && cause.response?.status === 401) auth.logout()
+    if (!request.signal.aborted && cause.response?.status === 401 && cause.response.data?.error === 'User not found') {
+      auth.logout()
+    }
   } finally {
     if (!request.signal.aborted) checking.value = false
   }

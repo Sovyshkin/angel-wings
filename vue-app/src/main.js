@@ -27,10 +27,13 @@ axios.interceptors.response.use(
 
     if (status === 401 && isInvalidToken) {
       const authStore = useAuthStore(pinia)
-      authStore.logout()
+      const requestAuthorization = error.config?.headers?.get?.('Authorization')
+      if (authStore.token && requestAuthorization === `Bearer ${authStore.token}`) {
+        authStore.logout()
 
-      if (router.currentRoute.value.path !== '/auth') {
-        router.push('/auth')
+        if (router.currentRoute.value.path !== '/auth') {
+          router.push('/auth')
+        }
       }
     }
 
