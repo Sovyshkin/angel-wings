@@ -2036,7 +2036,7 @@ const consents = ref({
   acceptOffer: true,
   acceptMarketing: localStorage.getItem('peptidi_marketing_consent') === 'true',
   acceptPrivacy: true,
-  acceptResearchTerms: true
+  acceptResearchTerms: false
 })
 const promoCode = ref('')
 const promoInput = ref('')
