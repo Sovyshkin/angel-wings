@@ -6,12 +6,20 @@
           <img src="../assets/angel-wings-logo-light.svg" alt="Angel Wings" class="login-logo__image">
         </router-link>
         
-        <h1 class="login-title">{{ verificationStep ? 'Подтверждение входа' : 'Вход в админку' }}</h1>
+        <h1 class="login-title">{{ authStore.isAuthenticated ? 'Продолжение входа' : verificationStep ? 'Подтверждение входа' : 'Вход в админку' }}</h1>
         <p class="login-subtitle">
-          {{ verificationStep ? `Код отправлен на ${pendingEmail}` : 'Управление магазином пептидов' }}
+          {{ authStore.isAuthenticated ? 'Загрузите профиль, чтобы открыть админку.' : verificationStep ? `Код отправлен на ${pendingEmail}` : 'Управление магазином пептидов' }}
         </p>
-        
-        <form v-if="!verificationStep" @submit.prevent="handleLogin" class="login-form">
+
+        <form v-if="authStore.isAuthenticated" @submit.prevent="resumeLogin" class="login-form">
+          <div v-if="error" class="error-message" role="alert">{{ error }}</div>
+          <button type="submit" class="btn btn-primary btn-full" :disabled="loading">
+            {{ loading ? 'Загружаем профиль…' : 'Продолжить вход' }}
+          </button>
+          <button type="button" class="resend-button" :disabled="loading" @click="backToLogin">Войти в другой аккаунт</button>
+        </form>
+
+        <form v-else-if="!verificationStep" @submit.prevent="handleLogin" class="login-form">
           <div class="form-group">
             <label class="form-label">Email</label>
             <input 
@@ -68,7 +76,7 @@
           <button type="button" class="resend-button" :disabled="loading || resending" @click="resendCode">
             {{ resending ? 'Отправляем...' : 'Отправить код повторно' }}
           </button>
-          <button type="button" class="resend-button" @click="backToLogin">Вернуться к вводу пароля</button>
+          <button type="button" class="resend-button" :disabled="loading || resending" @click="backToLogin">Вернуться к вводу пароля</button>
         </form>
       </div>
     </div>
@@ -107,9 +115,9 @@ async function handleLogin() {
       verificationStep.value = true
       return
     }
-    router.push(authStore.landingPath)
+    await openAdmin()
   } catch (e) {
-    error.value = e.response?.data?.error || 'Ошибка входа'
+    error.value = e.response?.data?.error || e.message || 'Ошибка входа'
   } finally {
     loading.value = false
   }
@@ -121,9 +129,34 @@ async function handleVerification() {
   loading.value = true
   try {
     await authStore.verifyLogin(pendingEmail.value, verificationCode.value, challengeToken.value)
-    router.push(authStore.landingPath)
+    verificationStep.value = false
+    verificationCode.value = ''
+    challengeToken.value = ''
+    await openAdmin()
   } catch (e) {
-    error.value = e.response?.data?.error || 'Неверный или истёкший код'
+    error.value = e.response?.data?.error || e.message || 'Не удалось подтвердить вход'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function openAdmin() {
+  // The route guard validates the session and chooses an allowed section.
+  await router.replace('/dashboard')
+  if (router.currentRoute.value.path !== '/login') return
+  throw new Error(authStore.isAuthenticated
+    ? 'У аккаунта нет доступных разделов админки.'
+    : 'Сессия входа недействительна. Войдите заново.')
+}
+
+async function resumeLogin() {
+  if (loading.value) return
+  error.value = ''
+  loading.value = true
+  try {
+    await openAdmin()
+  } catch (e) {
+    error.value = e.message || 'Не удалось открыть админку.'
   } finally {
     loading.value = false
   }
@@ -143,6 +176,7 @@ async function resendCode() {
 }
 
 function backToLogin() {
+  if (authStore.isAuthenticated) authStore.logout()
   verificationStep.value = false
   verificationCode.value = ''
   challengeToken.value = ''

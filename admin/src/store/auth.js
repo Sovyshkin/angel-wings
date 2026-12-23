@@ -31,7 +31,6 @@ export const useAuthStore = defineStore('auth', () => {
     const { data } = await axios.post(`${API_URL}/auth/login`, { email, password, adminLogin: true })
     if (data.requiresLoginVerification) return data
     setAuth(data)
-    await refreshUser()
     return data
   }
 
@@ -46,7 +45,7 @@ export const useAuthStore = defineStore('auth', () => {
   async function refreshUser() {
     if (!token.value) return false
     try {
-      const { data } = await axios.get(`${API_URL}/auth/me`)
+      const { data } = await axios.get(`${API_URL}/auth/me`, { timeout: 8000 })
       if (data.user?.role !== 'ADMIN' && !(data.adminPanel === true && (['OBSERVER', 'COPYWRITER'].includes(data.user?.role) || /^STAFF_[A-F0-9]{32}$/.test(data.user?.role || '')))) {
         logout()
         return false
@@ -54,9 +53,12 @@ export const useAuthStore = defineStore('auth', () => {
       user.value = data.user
       localStorage.setItem('peptidi_admin_user', JSON.stringify(data.user))
       return true
-    } catch {
-      logout()
-      return false
+    } catch (error) {
+      if ([401, 403].includes(error.response?.status)) {
+        logout()
+        return false
+      }
+      throw new Error('Не удалось загрузить профиль. Попробуйте продолжить вход ещё раз.', { cause: error })
     }
   }
 
@@ -69,7 +71,6 @@ export const useAuthStore = defineStore('auth', () => {
       adminLogin: true
     })
     setAuth(data)
-    await refreshUser()
     return data
   }
 

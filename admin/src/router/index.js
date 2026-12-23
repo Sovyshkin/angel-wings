@@ -74,12 +74,20 @@ const sectionForPath = path => {
   return 'DASHBOARD'
 }
 
-router.beforeEach(async to => {
+router.beforeEach(async (to, from) => {
   const authStore = useAuthStore()
   if (!authStore.token) return to.meta.requiresAuth ? '/login' : true
-  if (!await authStore.refreshUser()) return to.path === '/login' ? true : '/login'
-  if (to.meta.guest) return authStore.landingPath
-  if (to.meta.requiresAuth && !authStore.can(sectionForPath(to.path))) return authStore.landingPath
+  try {
+    if (!await authStore.refreshUser()) return to.meta.guest ? true : '/login'
+  } catch (error) {
+    if (to.meta.guest) return true
+    // A direct visit has no previous page to keep on a network failure.
+    if (!from.matched.length) return '/login'
+    throw error
+  }
+  const landingPath = authStore.landingPath
+  if (to.meta.guest) return landingPath === to.path ? true : landingPath
+  if (to.meta.requiresAuth && !authStore.can(sectionForPath(to.path))) return landingPath
   return true
 })
 
