@@ -62,10 +62,10 @@
 
           <div v-if="error" class="error-message">{{ error }}</div>
 
-          <button type="submit" class="btn btn-primary btn-full" :disabled="loading || verificationCode.length !== 6">
+          <button type="submit" class="btn btn-primary btn-full" :disabled="loading || resending || verificationCode.length !== 6">
             {{ loading ? 'Проверяем...' : 'Подтвердить вход' }}
           </button>
-          <button type="button" class="resend-button" :disabled="resending" @click="resendCode">
+          <button type="button" class="resend-button" :disabled="loading || resending" @click="resendCode">
             {{ resending ? 'Отправляем...' : 'Отправить код повторно' }}
           </button>
           <button type="button" class="resend-button" @click="backToLogin">Вернуться к вводу пароля</button>
@@ -94,6 +94,7 @@ const verificationCode = ref('')
 const challengeToken = ref('')
 
 async function handleLogin() {
+  if (loading.value) return
   error.value = ''
   loading.value = true
   
@@ -115,6 +116,7 @@ async function handleLogin() {
 }
 
 async function handleVerification() {
+  if (loading.value || resending.value || verificationCode.value.length !== 6) return
   error.value = ''
   loading.value = true
   try {
@@ -128,6 +130,7 @@ async function handleVerification() {
 }
 
 async function resendCode() {
+  if (loading.value || resending.value) return
   error.value = ''
   resending.value = true
   try {

@@ -15,6 +15,8 @@ const prisma = new PrismaClient()
 const EMAIL_CODE_TTL_MINUTES = Number(process.env.EMAIL_CODE_TTL_MINUTES || 15)
 const PASSWORD_RESET_TTL_MINUTES = Number(process.env.PASSWORD_RESET_TTL_MINUTES || 30)
 const SESSION_TOKEN_TTL = process.env.SESSION_TOKEN_TTL || '30d'
+const pendingLoginEmails = new Map()
+const unsentCodeExpiry = new Date(0)
 
 function getPublicUser(user) {
   return {
@@ -263,7 +265,6 @@ function isEmailDeliveryError(error) {
 
 async function createAndSendEmailCode(user, purpose = 'email_verification', recipientEmail = user.email) {
   const code = generateEmailCode()
-  const expiresAt = new Date(Date.now() + EMAIL_CODE_TTL_MINUTES * 60 * 1000)
 
   const verification = await prisma.emailVerificationCode.create({
     data: {
@@ -271,7 +272,8 @@ async function createAndSendEmailCode(user, purpose = 'email_verification', reci
       email: recipientEmail,
       codeHash: hashEmailCode(code),
       purpose,
-      expiresAt
+      // The record is unavailable for verification until the mail is accepted.
+      expiresAt: unsentCodeExpiry
     }
   })
 
@@ -289,22 +291,32 @@ async function createAndSendEmailCode(user, purpose = 'email_verification', reci
     throw error
   }
 
+  const expiresAt = new Date(Date.now() + EMAIL_CODE_TTL_MINUTES * 60 * 1000)
+  await prisma.emailVerificationCode.update({ where: { id: verification.id }, data: { expiresAt } })
   return expiresAt
 }
 
 async function createOrReuseLoginCode(user) {
-  const recentCode = await prisma.emailVerificationCode.findFirst({
-    where: {
-      userId: user.id,
-      purpose: 'login_verification',
-      usedAt: null,
-      expiresAt: { gt: new Date() },
-      createdAt: { gt: new Date(Date.now() - 60 * 1000) }
-    },
-    orderBy: { createdAt: 'desc' }
-  })
+  const key = `${user.id}:${user.email}`
+  const pending = pendingLoginEmails.get(key)
+  if (pending) return pending
 
-  return recentCode?.expiresAt || createAndSendEmailCode(user, 'login_verification')
+  const sending = prisma.emailVerificationCode.findFirst({
+    where: { userId: user.id, email: user.email, purpose: 'login_verification' },
+    orderBy: { id: 'desc' }
+  }).then(recentCode => {
+    if (recentCode && !recentCode.usedAt && recentCode.expiresAt > new Date() &&
+        recentCode.createdAt.getTime() > Date.now() - 60_000) {
+      return recentCode.expiresAt
+    }
+    return createAndSendEmailCode(user, 'login_verification')
+  })
+  pendingLoginEmails.set(key, sending)
+  try {
+    return await sending
+  } finally {
+    pendingLoginEmails.delete(key)
+  }
 }
 
 router.post('/register', async (req, res, next) => {
@@ -492,13 +504,16 @@ router.post('/verify-email', async (req, res, next) => {
         userId: user.id,
         email: user.email,
         purpose,
-        usedAt: null,
-        expiresAt: { gt: new Date() }
+        expiresAt: { gt: unsentCodeExpiry }
       },
-      orderBy: { createdAt: 'desc' }
+      orderBy: { id: 'desc' }
     })
 
-    if (!verification) {
+    if (verification?.usedAt) {
+      return res.status(400).json({ error: 'Код уже использован. Запросите новый код подтверждения.' })
+    }
+
+    if (!verification || verification.expiresAt <= new Date()) {
       return res.status(400).json({ error: 'Код истёк. Запросите новый код подтверждения.' })
     }
 
@@ -516,10 +531,11 @@ router.post('/verify-email', async (req, res, next) => {
     }
 
     const verifiedUser = await prisma.$transaction(async (tx) => {
-      await tx.emailVerificationCode.update({
-        where: { id: verification.id },
+      const claimed = await tx.emailVerificationCode.updateMany({
+        where: { id: verification.id, usedAt: null, expiresAt: { gt: new Date() }, attempts: { lt: 5 } },
         data: { usedAt: new Date() }
       })
+      if (!claimed.count) return null
 
       if (purpose === 'email_verification' || !user.emailVerified) {
         return tx.user.update({
@@ -530,6 +546,10 @@ router.post('/verify-email', async (req, res, next) => {
 
       return user
     })
+
+    if (!verifiedUser) {
+      return res.status(400).json({ error: 'Код больше недоступен. Запросите новый код подтверждения.' })
+    }
 
     res.json({
       user: getPublicUser(verifiedUser),

@@ -69,12 +69,12 @@
             {{ error }}
           </div>
 
-          <button type="submit" class="btn btn-primary btn-submit" :disabled="loading || verificationCode.length !== 6">
+          <button type="submit" class="btn btn-primary btn-submit" :disabled="loading || resending || verificationCode.length !== 6">
             <span v-if="loading" class="spinner"></span>
             <span v-else>Подтвердить вход</span>
           </button>
 
-          <button type="button" class="link-btn verification-resend" :disabled="resending" @click="resendCode">
+          <button type="button" class="link-btn verification-resend" :disabled="loading || resending" @click="resendCode">
             {{ resending ? 'Отправляем...' : 'Отправить код повторно' }}
           </button>
         </form>
@@ -137,6 +137,7 @@ async function handleSubmit() {
 }
 
 async function handleVerifyEmail() {
+  if (loading.value || resending.value || verificationCode.value.length !== 6) return
   error.value = ''
   loading.value = true
 
@@ -154,6 +155,7 @@ async function handleVerifyEmail() {
 }
 
 async function resendCode() {
+  if (loading.value || resending.value) return
   error.value = ''
   resending.value = true
 
