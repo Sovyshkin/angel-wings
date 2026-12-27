@@ -7,13 +7,10 @@
     <p v-if="error" class="ai-error" role="alert">{{ error }}</p>
 
     <form v-if="uploadOpen" class="ai-upload" @submit.prevent="upload">
-      <h3>{{ replacing ? 'Новая версия · ' + replacing.title : 'Новый документ' }}</h3>
+      <h3>{{ replacing ? 'Новая версия · ' + replacing.productTitle : 'Новый документ' }}</h3>
       <div v-if="!replacing" class="ai-upload-fields">
-        <label>Название<input v-model.trim="title" class="input" required maxlength="180"></label>
-        <div>
-          <label>Поиск товара<input v-model="query" class="input" type="search" placeholder="Название или артикул"></label>
-          <label>Товар<select v-model="productId" class="input" required><option value="" disabled>Выберите товар из каталога</option><option v-for="item in products" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
-        </div>
+        <label>Поиск товара<input v-model="query" class="input" type="search" placeholder="Название или артикул"></label>
+        <label>Товар<select v-model="productId" class="input" required><option value="" disabled>Выберите товар из каталога</option><option v-for="item in products" :key="item.id" :value="item.id">{{ item.title }}</option></select></label>
       </div>
       <label>Файл PDF или DOCX · до 8 МБ<input class="input" type="file" accept=".pdf,.docx" required @change="file = $event.target.files[0]"></label>
       <div class="ai-actions">
@@ -24,12 +21,13 @@
 
     <section v-if="detail" class="ai-document-detail" aria-label="Просмотр версии документа">
       <div class="ai-pane-title">
-        <div><h3>{{ detail.document.title }}</h3><span class="ai-muted">{{ detail.document.productTitle }} · версия {{ detail.number }}</span></div>
+        <div><h3>{{ detail.document.productTitle }}</h3><span class="ai-muted">{{ detail.filename }} · версия {{ detail.number }}</span></div>
         <button class="ai-icon" type="button" aria-label="Закрыть просмотр" @click="detail = null">×</button>
       </div>
       <div class="ai-actions">
         <span class="ai-doc-status">{{ statuses[detail.status] || detail.status }}</span>
         <button type="button" class="ai-small" @click="download(detail)">Скачать оригинал</button>
+        <button v-if="canRetryExtraction(detail)" type="button" class="ai-small" :disabled="working" @click="retryExtraction(detail)">Повторить извлечение</button>
       </div>
       <p v-if="detail.error" class="ai-error">{{ detail.error }}</p>
       <pre v-if="detail.extracted" class="ai-extracted">{{ detail.extracted }}</pre>
@@ -44,7 +42,7 @@
 
     <article v-for="document in documents" :key="document.id" class="ai-document">
       <div class="ai-document-header">
-        <div><h3>{{ document.title }}</h3><p class="ai-muted">{{ document.productTitle }}</p></div>
+        <h3>{{ document.productTitle }}</h3>
         <div class="ai-actions">
           <button type="button" class="ai-small" :disabled="saving" @click="startUpload(document)">Заменить файл</button>
           <button type="button" class="ai-small ai-danger" :disabled="working" @click="removeDocument(document)">Удалить документ</button>
@@ -83,7 +81,6 @@ const uploadOpen = ref(false)
 const replacing = ref(null)
 const query = ref('')
 const productId = ref('')
-const title = ref('')
 const file = ref(null)
 let timer
 let productRequest
@@ -92,6 +89,8 @@ let versionRequest
 const message = cause => cause.response?.data?.error || cause.message || 'Ошибка работы с документом'
 const canPublish = version => ['REVIEW', 'INDEX_FAILED'].includes(version.status) ||
   (version.status === 'INDEXING' && Date.now() - new Date(version.updatedAt).getTime() > 120_000)
+const canRetryExtraction = version => version.status === 'FAILED' ||
+  (version.status === 'PROCESSING' && Date.now() - new Date(version.updatedAt).getTime() > 45_000)
 
 async function loadDocuments() {
   try {
@@ -121,7 +120,6 @@ async function startUpload(document = null) {
   await nextTick()
   replacing.value = document
   error.value = ''
-  title.value = ''
   file.value = null
   query.value = ''
   productId.value = ''
@@ -135,10 +133,7 @@ async function upload() {
   try {
     const form = new FormData()
     form.append('file', file.value)
-    if (!replacing.value) {
-      form.append('title', title.value)
-      form.append('productId', productId.value)
-    }
+    if (!replacing.value) form.append('productId', productId.value)
     const path = replacing.value ? '/documents/' + replacing.value.id + '/versions' : '/documents'
     const { data } = await axios.post(endpoint + path, form)
     uploadOpen.value = false
@@ -170,6 +165,22 @@ async function publish(version) {
     await axios.post(endpoint + '/versions/' + id + '/publish', { approved: true })
   } catch (cause) { error.value = message(cause) }
   finally {
+    await loadDocuments()
+    if (detail.value?.id === id) await openVersion(id)
+    working.value = false
+  }
+}
+
+async function retryExtraction(version) {
+  const id = version.id
+  working.value = true
+  error.value = ''
+  detail.value = { ...version, status: 'PROCESSING', error: null }
+  try {
+    await axios.post(endpoint + '/versions/' + id + '/extract')
+  } catch (cause) {
+    error.value = message(cause)
+  } finally {
     await loadDocuments()
     if (detail.value?.id === id) await openVersion(id)
     working.value = false

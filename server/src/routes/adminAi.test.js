@@ -72,7 +72,6 @@ test('closed assistant: permissions, document review, streaming, history and bud
     form.append('file', new Blob([bytes]), filename)
     if (!documentId) {
       form.append('productId', product.id)
-      form.append('title', 'Тестовый протокол')
     }
     return documentId ? send(`/documents/${documentId}/versions`, 'POST', form) : send('/documents', 'POST', form)
   }
@@ -122,13 +121,21 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.match(unknown, /нет достаточной информации/)
   assert.equal(prompts.length, 0)
   assert.equal((await upload(Buffer.from('invalid'), 'invalid.pdf')).status, 400)
-  const uploaded = await upload(await docx('Материал синтетического образца — стекло.'), 'test.docx')
+  const uploaded = await upload(await docx('Материал синтетического образца — стекло.'), 'Тестовый протокол.docx')
   assert.equal(uploaded.status, 201, await uploaded.clone().text())
   const first = await uploaded.json()
   assert.equal(first.status, 'REVIEW', JSON.stringify(first))
+  assert.equal(first.filename, 'Тестовый протокол.docx')
+  assert.equal((await (await send('/documents')).json())[0].title, 'Тестовый протокол')
+  await db.aiVersion.update({ where: { id: first.id }, data: { status: 'FAILED', extracted: null, error: 'Ошибка теста' } })
+  const retried = await send('/versions/' + first.id + '/extract', 'POST')
+  assert.equal(retried.status, 200)
+  assert.equal((await retried.json()).status, 'REVIEW')
+  assert.equal(await db.aiVersion.count(), 1)
   assert.match((await (await send('/versions/' + first.id)).json()).extracted, /стекло/)
   assert.equal((await send('/versions/' + first.id + '/publish', 'POST', { approved: false })).status, 400)
   assert.equal((await send('/versions/' + first.id + '/publish', 'POST', { approved: true })).status, 200)
+  assert.equal((await send('/versions/' + first.id + '/extract', 'POST')).status, 409)
 
   const document = (await (await send('/documents')).json())[0]
   const draft = await (await upload(await pdf('SYNTHETIC DRAFT CONTENT'), 'new.pdf', document.id)).json()

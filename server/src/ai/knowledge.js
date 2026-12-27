@@ -43,20 +43,39 @@ export function chunkText(text) {
 
 export function extractDocument(bytes, type) {
   return new Promise(resolve => {
-    const worker = new Worker(new URL('./extract.js', import.meta.url), {
-      workerData: { bytes, type },
-      execArgv: [],
-      resourceLimits: { maxOldGenerationSizeMb: 128 }
-    })
-    let timer
+    let worker, timer, settled = false
     function finish(result) {
+      if (settled) return
+      settled = true
       clearTimeout(timer)
       resolve(result)
-      void worker.terminate()
+      if (worker) void worker.terminate()
+    }
+
+    function workerFailed(error) {
+      if (settled) return
+      console.warn('[AI_EXTRACT]', type, error.code || error.name)
+      const details = {
+        ERR_MODULE_NOT_FOUND: 'На сервере не найдены модули обработки документов. Обновите зависимости API и повторите извлечение.',
+        MODULE_NOT_FOUND: 'На сервере не найдены модули обработки документов. Обновите зависимости API и повторите извлечение.',
+        ERR_WORKER_OUT_OF_MEMORY: 'Извлечение остановлено из-за нехватки памяти. Попробуйте загрузить документ меньшего размера.'
+      }
+      finish({ error: details[error.code] || 'Сбой модуля извлечения текста. Повторите обработку или проверьте журнал API.' })
+    }
+
+    try {
+      worker = new Worker(new URL('./extract.js', import.meta.url), {
+        workerData: { bytes, type },
+        execArgv: [],
+        resourceLimits: { maxOldGenerationSizeMb: 128 }
+      })
+    } catch (error) {
+      workerFailed(error)
+      return
     }
     timer = setTimeout(() => finish({ error: 'Истекло время извлечения текста' }), 20_000)
     worker.once('message', finish)
-    worker.once('error', () => finish({ error: 'Не удалось обработать файл' }))
+    worker.once('error', workerFailed)
     worker.once('exit', () => finish({ error: 'Обработка файла прервана' }))
   })
 }

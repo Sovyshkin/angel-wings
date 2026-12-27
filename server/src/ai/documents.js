@@ -11,9 +11,24 @@ const versionList = { select: versionInfo, orderBy: { number: 'desc' } }
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: maxDocumentBytes, files: 1, fields: 2, fieldSize: 1024, parts: 4 } }).single('file')
 const noFile = res => res.status(404).json({ error: 'Документ не найден' })
 
+async function extractVersion(db, id, file, type) {
+  const { text, error } = await extractDocument(file, type)
+  return db.aiVersion.update({
+    where: { id },
+    data: { status: text ? 'REVIEW' : 'FAILED', extracted: text ?? null, error: error ?? null },
+    select: versionInfo
+  })
+}
+
 export function documentsRoutes(db, route) {
   const router = Router()
   let processingUploads = 0
+  function limitExtraction(_req, res, next) {
+    if (processingUploads >= 4) return res.status(429).json({ error: 'Обрабатываются другие документы. Повторите попытку позже' })
+    processingUploads++
+    res.once('close', () => { processingUploads-- })
+    next()
+  }
   router.get('/products', route(async (req, res) => {
     const search = String(req.query.q || '').trim().slice(0, 100)
     const items = await db.product.findMany({ select: { id: true, title: true, sku: true }, orderBy: { title: 'asc' }, take: 2000 })
@@ -26,20 +41,17 @@ export function documentsRoutes(db, route) {
     }))
   }))
 
-  router.post(['/documents', '/documents/:id/versions'], (req, res, next) => {
-    if (processingUploads >= 4) return res.status(429).json({ error: 'Обрабатываются другие документы. Повторите загрузку позже' })
-    processingUploads++
-    res.once('close', () => { processingUploads-- })
+  router.post(['/documents', '/documents/:id/versions'], limitExtraction, (req, res, next) => {
     upload(req, res, error => {
       if (!error) return next()
       res.status(400).json({ error: error.code === 'LIMIT_FILE_SIZE' ? 'Допустимый размер файла — до 8 МБ' : 'Некорректная загрузка файла' })
     })
   }, route(async (req, res) => {
     const { type, ...stored } = fileInfo(req.file)
-    const title = String(req.body.title || '').trim()
+    const title = stored.filename.replace(/\.[^.]+$/, '').trim().slice(0, 180) || stored.filename
     const productId = Number(req.body.productId)
-    if (!req.params.id && (!title || title.length > 180 || !Number.isInteger(productId) || productId <= 0)) {
-      throw aiError(400, 'Укажите название документа и товар из каталога')
+    if (!req.params.id && (!Number.isInteger(productId) || productId <= 0)) {
+      throw aiError(400, 'Выберите товар из каталога')
     }
     const version = await db.$transaction(async tx => {
       // Write first to serialize version numbers and storage limits in SQLite.
@@ -57,13 +69,20 @@ export function documentsRoutes(db, route) {
         select: { id: true }
       })
     })
-    const extracted = await extractDocument(stored.file, type)
-    const processingVersion = await db.aiVersion.update({
-      where: { id: version.id }, data: {
-        status: extracted.text ? 'REVIEW' : 'FAILED', extracted: extracted.text, error: extracted.error
-      }, select: versionInfo
+    res.status(201).json(await extractVersion(db, version.id, stored.file, type))
+  }))
+
+  router.post('/versions/:id/extract', limitExtraction, route(async (req, res) => {
+    const id = req.params.id
+    const version = await db.$transaction(async tx => {
+      const claimed = await tx.aiVersion.updateMany({
+        where: { id, OR: [{ status: 'FAILED' }, { status: 'PROCESSING', updatedAt: { lt: new Date(Date.now() - 45_000) } }] },
+        data: { status: 'PROCESSING', error: null }
+      })
+      if (!claimed.count) throw aiError(409, 'Повторное извлечение доступно для версий с ошибкой или прерванной обработкой')
+      return tx.aiVersion.findUniqueOrThrow({ where: { id }, select: { file: true, mime: true } })
     })
-    res.status(201).json(processingVersion)
+    res.json(await extractVersion(db, id, version.file, version.mime === 'application/pdf' ? 'pdf' : 'docx'))
   }))
 
   router.get('/versions/:id', route(async (req, res) => {
