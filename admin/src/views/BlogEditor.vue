@@ -6,7 +6,7 @@
       <p class="blog-editor__cover-note" :class="{ 'is-warning': coverTooSmall }">{{ coverDimensions ? `Обложка: ${coverDimensions.width} × ${coverDimensions.height} px. ` : '' }}{{ coverTooSmall ? 'Для чёткого отображения замените её файлом не меньше 1800 × 960 px.' : 'Для чёткого отображения загружайте изображение от 1800 × 960 px.' }}</p>
       <input v-model="form.title" class="blog-editor__title" placeholder="Заголовок статьи" aria-label="Заголовок статьи"><textarea v-model="form.excerpt" class="blog-editor__excerpt" rows="2" placeholder="Краткое описание для карточки и читателя…" aria-label="Краткое описание"></textarea>
       <div class="blog-editor__toolbar" role="toolbar" aria-label="Форматирование текста"><button type="button" title="Обычный текст" @mousedown.prevent @click="formatBlock('p')">Текст</button><button type="button" title="Заголовок 2" @mousedown.prevent @click="formatBlock('h2')">H2</button><button type="button" title="Заголовок 3" @mousedown.prevent @click="formatBlock('h3')">H3</button><button type="button" title="Жирный" @mousedown.prevent @click="command('bold')"><b>B</b></button><button type="button" title="Курсив" @mousedown.prevent @click="command('italic')"><i>I</i></button><button type="button" title="Маркированный список" @mousedown.prevent @click="command('insertUnorderedList')">• Список</button><button type="button" title="Нумерованный список" @mousedown.prevent @click="command('insertOrderedList')">1. Список</button><button type="button" title="Цитата" @mousedown.prevent @click="formatBlock('blockquote')">❝</button><button type="button" title="Ссылка" @mousedown.prevent @click="addLink">🔗</button><button type="button" title="Таблица" @mousedown.prevent @click="addTable">▦</button><label title="Вставить изображение">▧<input type="file" accept="image/jpeg,image/png,image/webp,image/gif" hidden @change="uploadInline"></label></div>
-      <div ref="editable" class="blog-editor__editable" contenteditable="true" role="textbox" aria-label="Текст статьи" aria-multiline="true" data-placeholder="Начните писать статью. Перетащите изображение сюда или используйте панель инструментов…" @input="onContentInput" @keyup="rememberSelection" @mouseup="rememberSelection" @dragover.prevent @drop.prevent="handleDrop" @paste="handlePaste"></div><p class="blog-editor__tip">Изображения можно перетащить в текст. Для каждого изображения требуется ALT-описание.</p>
+      <div ref="editable" class="blog-editor__editable" contenteditable="true" role="textbox" aria-label="Текст статьи" aria-multiline="true" data-placeholder="Начните писать статью. Перетащите изображение сюда или используйте панель инструментов…" @input="onContentInput" @dragover.prevent @drop.prevent="handleDrop" @paste="handlePaste"></div><p class="blog-editor__tip">Изображения можно перетащить в текст. Для каждого изображения требуется ALT-описание.</p>
     </div><aside class="blog-editor__side"><section><h3>Публикация</h3><label>Статус <strong>{{ form.status === 'PUBLISHED' ? 'Опубликована' : 'Черновик' }}</strong></label><div class="blog-editor__category-field"><div class="blog-editor__category-title">Категории <span>{{ form.categoryIds.length }} выбрано</span></div><p>Статья появится в каждом выбранном разделе блога.</p><div class="blog-editor__category-options"><label v-for="cat in categories" :key="cat.id" class="blog-editor__category-option" :class="{ 'is-selected': form.categoryIds.includes(cat.id) }"><input v-model="form.categoryIds" type="checkbox" :value="cat.id"><span>{{ cat.name }}</span></label></div></div><label>Автор<input v-model="form.author" maxlength="100"></label><label class="blog-editor__check"><input v-model="form.featured" type="checkbox"> Рекомендуемая статья</label><label>ALT обложки<input v-model="form.coverAlt" placeholder="Что изображено на обложке"></label></section><section><h3>SEO</h3><label>URL /blog/<input v-model="form.slug" placeholder="Создаётся из заголовка"></label><label>Meta Title <span>{{ form.metaTitle.length }}/60</span><input v-model="form.metaTitle" placeholder="SEO-заголовок" @input="metaTitleCustom = true" @blur="restoreAutoMetaTitle"></label><label>Meta Description <span>{{ form.metaDescription.length }}/160</span><textarea v-model="form.metaDescription" placeholder="SEO-описание" rows="3" @input="metaDescriptionCustom = true" @blur="restoreAutoMetaDescription"></textarea></label><div class="blog-editor__seo"><strong>SEO-подсказки</strong><p v-for="hint in seoHints" :key="hint">{{ hint }}</p><p v-if="!seoHints.length">✓ Основные поля готовы</p></div></section></aside></div>
   </div>
 </template>
@@ -67,8 +67,30 @@ function togglePreview() {
   if (!preview.value && editable.value) onContentInput()
   preview.value = !preview.value
 }
-function rememberSelection() { const selection = window.getSelection(); if (selection?.rangeCount && editable.value?.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange() }
-function focusEditor() { editable.value?.focus(); if (savedRange) { const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(savedRange) } }
+function isEditorRange(range) {
+  const editor = editable.value
+  return range && editor?.contains(range.startContainer) && editor.contains(range.endContainer)
+}
+
+function currentEditorRange() {
+  const selection = window.getSelection()
+  const range = selection?.rangeCount ? selection.getRangeAt(0) : null
+  return isEditorRange(range) ? range.cloneRange() : null
+}
+
+function rememberSelection() {
+  const range = currentEditorRange()
+  if (range) savedRange = range
+}
+
+function focusEditor(range = currentEditorRange() || savedRange) {
+  editable.value?.focus({ preventScroll: true })
+  if (!isEditorRange(range)) return
+
+  const selection = window.getSelection()
+  selection.removeAllRanges()
+  selection.addRange(range)
+}
 function command(name, value) { focusEditor(); document.execCommand(name, false, value); onContentInput() }
 function formatBlock(tag) { command('formatBlock', tag) }
 function addLink() { const href = prompt('Адрес ссылки (https://):'); if (href && /^https?:\/\//i.test(href)) command('createLink', href) }
@@ -109,10 +131,17 @@ async function uploadCover(event) {
   } catch { error.value = 'Не удалось загрузить обложку (максимум 5 МБ)' }
   finally { event.target.value = '' }
 }
-async function insertImage(file) { const range = savedRange?.cloneRange(); const alt = prompt('ALT: кратко опишите изображение'); if (!alt?.trim()) return; try { const url = await uploadFile(file); savedRange = range; focusEditor(); document.execCommand('insertHTML', false, `<figure><img src="${url}" alt="${alt.replace(/[<>&"']/g, '')}"><figcaption></figcaption></figure><p><br></p>`); onContentInput() } catch { error.value = 'Не удалось загрузить изображение (максимум 5 МБ)' } }
+async function insertImage(file, range = currentEditorRange() || savedRange?.cloneRange()) { const alt = prompt('ALT: кратко опишите изображение'); if (!alt?.trim()) return; try { const url = await uploadFile(file); focusEditor(range || null); document.execCommand('insertHTML', false, `<figure><img src="${url}" alt="${alt.replace(/[<>&"']/g, '')}"><figcaption></figcaption></figure><p><br></p>`); onContentInput() } catch { error.value = 'Не удалось загрузить изображение (максимум 5 МБ)' } }
 async function uploadInline(event) { const file = event.target.files?.[0]; if (file) await insertImage(file); event.target.value = '' }
-async function handleDrop(event) { const file = [...event.dataTransfer.files].find(file => file.type.startsWith('image/')); if (!file) return; savedRange = document.caretRangeFromPoint?.(event.clientX, event.clientY) || savedRange; await insertImage(file) }
+async function handleDrop(event) { const file = [...event.dataTransfer.files].find(file => file.type.startsWith('image/')); if (!file) return; const range = document.caretRangeFromPoint?.(event.clientX, event.clientY); await insertImage(file, isEditorRange(range) ? range : undefined) }
 function handlePaste(event) { const html = event.clipboardData?.getData('text/html'); if (html) { event.preventDefault(); document.execCommand('insertText', false, event.clipboardData.getData('text/plain')); onContentInput() } }
-onMounted(init)
-onBeforeUnmount(() => { clearTimeout(timer); if (saveState.value === 'Есть несохранённые изменения') persist(form.status) })
+onMounted(() => {
+  document.addEventListener('selectionchange', rememberSelection)
+  init()
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('selectionchange', rememberSelection)
+  clearTimeout(timer)
+  if (saveState.value === 'Есть несохранённые изменения') persist(form.status)
+})
 </script>
