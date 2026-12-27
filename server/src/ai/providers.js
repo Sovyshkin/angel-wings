@@ -1,0 +1,160 @@
+import { timingSafeEqual } from 'node:crypto'
+
+export const embeddingModel = 'text-embedding-3-small'
+export const embeddingsProvider = 'openai'
+export const outputLimit = 1600
+function rate(name, fallback) {
+  const value = Number(process.env[name] || fallback)
+  return Number.isFinite(value) && value > 0 && value <= 1000 ? value : fallback
+}
+
+export const embedRate = () => rate('AW_AI_EMBED_INPUT_USD', 0.02)
+export const models = [
+  {
+    id: 'gpt-5.4-mini',
+    get inputRate() { return rate('AW_AI_MINI_INPUT_USD', 0.75) },
+    get outputRate() { return rate('AW_AI_MINI_OUTPUT_USD', 4.50) }
+  },
+  {
+    id: 'gpt-5.4',
+    get inputRate() { return rate('AW_AI_FULL_INPUT_USD', 2.50) },
+    get outputRate() { return rate('AW_AI_FULL_OUTPUT_USD', 15) }
+  }
+]
+export const providerChoices = [
+  { id: 'openai', label: 'OpenAI', models },
+  { id: 'yandex', label: 'Yandex AI Studio', models: [] },
+  { id: 'gigachat', label: 'GigaChat', models: [] }
+]
+
+export function getModel(provider, model) {
+  return providerChoices.find(item => item.id === provider)?.models.find(item => item.id === model)
+}
+
+export function aiError(status, message) {
+  return Object.assign(new Error(message), { status })
+}
+
+export function sameSecret(expected, supplied) {
+  const a = Buffer.from(expected || '')
+  const b = Buffer.from(supplied || '')
+  return a.length >= 32 && a.length === b.length && timingSafeEqual(a, b)
+}
+
+export async function* readLines(stream) {
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for await (const chunk of stream) {
+    buffer += decoder.decode(chunk, { stream: true })
+    let index
+    while ((index = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, index).trimEnd()
+      buffer = buffer.slice(index + 1)
+      if (line) yield line
+    }
+    if (buffer.length > 4_000_000) throw aiError(502, 'Слишком большой ответ API')
+  }
+  buffer += decoder.decode()
+  if (buffer.trim()) yield buffer.trim()
+}
+
+async function request(url, secret, body, signal, timeout = 60_000) {
+  try {
+    const response = await fetch(url, {
+      method: body === undefined ? 'GET' : 'POST',
+      headers: { Authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      redirect: 'error',
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
+    })
+    if (!response.ok) {
+      if (response.status === 503 && response.headers.get('X-AW-AI-Status') === 'UNCONFIGURED') {
+        await response.body?.cancel()
+        throw aiError(503, 'На AI-сервисе отсутствует ключ API')
+      }
+      await response.body?.cancel()
+      if (response.status === 401 || response.status === 403) throw aiError(502, 'API отклонил ключ или доступ к модели')
+      if (response.status === 429) throw aiError(429, 'Достигнут лимит запросов или средств у поставщика')
+      throw aiError(502, `Поставщик ИИ вернул ошибку HTTP ${response.status}`)
+    }
+    return response
+  } catch (error) {
+    if (signal?.aborted || error.status) throw error
+    throw aiError(502, 'Нет связи с AI API или истекло время ожидания')
+  }
+}
+
+function providerCost({ prompt_tokens, completion_tokens = 0 }, model) {
+  if (!Number.isSafeInteger(prompt_tokens) || !Number.isSafeInteger(completion_tokens)) {
+    throw aiError(502, 'API не вернул статистику токенов')
+  }
+  return {
+    inputTokens: prompt_tokens, outputTokens: completion_tokens,
+    costMicros: Math.ceil(prompt_tokens * model.inputRate + completion_tokens * model.outputRate)
+  }
+}
+
+export function openAiAdapter(key) {
+  const endpoint = 'https://api.openai.com/v1'
+  return {
+    async check(model) {
+      await (await request(`${endpoint}/models/${encodeURIComponent(model)}`, key, undefined, undefined, 8000)).body?.cancel()
+    },
+    async embed(input, signal) {
+      const result = await (await request(`${endpoint}/embeddings`, key, {
+        model: embeddingModel, input, dimensions: 256, encoding_format: 'float'
+      }, signal)).json()
+      return {
+        vectors: result.data.sort((a, b) => a.index - b.index).map(item => item.embedding),
+        usage: providerCost(result.usage, { inputRate: embedRate(), outputRate: 0 })
+      }
+    },
+    async *stream(model, messages, signal) {
+      const response = await request(`${endpoint}/chat/completions`, key, {
+        model: model.id, messages, store: false, stream: true,
+        stream_options: { include_usage: true }, max_completion_tokens: outputLimit
+      }, signal)
+      let done = false
+      for await (const line of readLines(response.body)) {
+        if (!line.startsWith('data:')) continue
+        const data = line.slice(5).trim()
+        if (data === '[DONE]') { done = true; break }
+        const frame = JSON.parse(data)
+        if (frame.error) throw aiError(502, 'Поставщик прервал генерацию')
+        const text = frame.choices?.[0]?.delta?.content
+        if (text) yield { text }
+        if (frame.usage) yield { usage: providerCost(frame.usage, model) }
+      }
+      if (!done) throw aiError(502, 'Поток ответа прерван')
+    }
+  }
+}
+
+const localAdapters = { openai: () => process.env.OPENAI_API_KEY?.trim() ? openAiAdapter(process.env.OPENAI_API_KEY.trim()) : null }
+
+export function providerAdapter(id, { localOnly = false } = {}) {
+  if (!Object.hasOwn(localAdapters, id)) return null
+  const base = !localOnly && process.env.AW_AI_SERVICE_URL?.trim().replace(/\/+$/, '')
+  if (!base) return localAdapters[id]()
+  const secret = process.env.AW_AI_SERVICE_TOKEN?.trim()
+  if (!secret || secret.length < 32) return null
+  return {
+    async check(model) {
+      await (await request(`${base}/check`, secret, { provider: id, model }, undefined, 8000)).body?.cancel()
+    },
+    async embed(input, signal) {
+      return (await request(`${base}/embed`, secret, { provider: id, input }, signal)).json()
+    },
+    async *stream(model, messages, signal) {
+      const response = await request(`${base}/chat`, secret, { provider: id, model: model.id, messages }, signal)
+      let done = false
+      for await (const line of readLines(response.body)) {
+        const frame = JSON.parse(line)
+        if (frame.error) throw aiError(502, 'Удалённый AI-сервис прервал генерацию')
+        if (frame.done) { done = true; break }
+        yield frame
+      }
+      if (!done) throw aiError(502, 'Удалённый AI-сервис закрыл поток')
+    }
+  }
+}

@@ -872,3 +872,113 @@ model OrderPromotion {
 
   @@map("order_promotions")
 }
+
+model AiConversation {
+  id        String      @id @default(uuid())
+  ownerId   Int
+  title     String
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  messages  AiMessage[]
+
+  @@index([ownerId, updatedAt])
+  @@map("ai_conversations")
+}
+
+model AiMessage {
+  id             Int            @id @default(autoincrement())
+  conversationId String
+  conversation   AiConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  role           String
+  text           String
+  status         String         @default("COMPLETE")
+  sources        String         @default("[]")
+  provider       String?
+  model          String?
+  inputTokens    Int?
+  outputTokens   Int?
+  costMicros     Int?
+  durationMs     Int?
+  createdAt      DateTime       @default(now())
+
+  @@index([conversationId, id])
+  @@map("ai_messages")
+}
+
+model AiDocument {
+  id            String      @id @default(uuid())
+  productId     Int
+  productTitle  String
+  title         String
+  latestVersion Int         @default(1)
+  versions      AiVersion[]
+  createdAt     DateTime    @default(now())
+
+  @@index([productId])
+  @@map("ai_documents")
+}
+
+model AiVersion {
+  id             String      @id @default(uuid())
+  documentId     String
+  document       AiDocument  @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  number         Int
+  filename       String
+  mime           String
+  file           Bytes
+  extracted      String?
+  status         String
+  error          String?
+  uploadedBy     Int
+  publishedBy    Int?
+  publishedAt    DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  chunks         AiChunk[]
+
+  @@unique([documentId, number])
+  @@index([status, publishedAt])
+  @@map("ai_versions")
+}
+
+model AiChunk {
+  id             Int       @id @default(autoincrement())
+  versionId      String
+  version        AiVersion @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  position       Int
+  text           String
+  embedding      String
+  embeddingModel String
+
+  @@unique([versionId, position])
+  @@index([embeddingModel, versionId])
+  @@map("ai_chunks")
+}
+
+model AiSettings {
+  userId   Int    @id
+  provider String @default("openai")
+  model    String @default("gpt-5.4-mini")
+  prompt   String @default("")
+  audience String @default("customer")
+
+  @@map("ai_settings")
+}
+
+model AiUsage {
+  id           String   @id
+  ownerId      Int
+  operation    String
+  provider     String
+  model        String
+  status       String   @default("RESERVED")
+  costMicros   Int
+  inputTokens  Int?
+  outputTokens Int?
+  durationMs   Int?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([ownerId, createdAt])
+  @@map("ai_usage")
+}

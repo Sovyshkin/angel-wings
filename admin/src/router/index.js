@@ -28,6 +28,7 @@ const routes = [
       { path: 'blog', name: 'AdminBlog', component: () => import('../views/BlogAdmin.vue'), meta: { blogAccess: true } },
       { path: 'blog/new', name: 'AdminBlogNew', component: () => import('../views/BlogEditor.vue'), meta: { blogAccess: true } },
       { path: 'blog/:id/edit', name: 'AdminBlogEdit', component: () => import('../views/BlogEditor.vue'), meta: { blogAccess: true } },
+      { path: 'ai', name: 'AdminAi', component: () => import('../views/AngelWingsAi.vue') },
       { path: 'forum', name: 'AdminForum', component: () => import('../views/Forum.vue') },
       { path: 'orders', name: 'AdminOrders', component: () => import('../views/Orders.vue') },
       { path: 'consultations', name: 'AdminConsultations', component: () => import('../views/Consultations.vue') },
@@ -54,6 +55,7 @@ const router = createRouter({
 })
 
 const sectionForPath = path => {
+  if (path === '/ai') return 'AI'
   if (path === '/roles' || path.startsWith('/users')) return 'ADMIN_ONLY'
   if (path === '/products/categories') return 'CATEGORIES'
   if (path.startsWith('/products')) return 'PRODUCTS'

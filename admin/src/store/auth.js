@@ -14,7 +14,8 @@ export const useAuthStore = defineStore('auth', () => {
   const isCopywriter = computed(() => user.value?.role === 'COPYWRITER')
   const isStaff = computed(() => isObserver.value || isCopywriter.value || /^STAFF_[A-F0-9]{32}$/.test(user.value?.role || ''))
   const permissions = computed(() => isAdmin.value || isObserver.value ? ['*'] : user.value?.permissions || [])
-  const can = section => isAdmin.value || isObserver.value || permissions.value.includes(section)
+  const can = section => (section !== 'AI' || !isObserver.value) &&
+    (isAdmin.value || isObserver.value || permissions.value.includes(section))
   const landingPath = computed(() => {
     const destinations = [
       ['DASHBOARD', '/dashboard'], ['PRODUCTS', '/products'], ['ANALYTICS', '/analytics'],
@@ -22,7 +23,7 @@ export const useAuthStore = defineStore('auth', () => {
       ['CONSULTATIONS', '/consultations'], ['POINTS', '/user-points'],
       ['PARTNERS', '/partners'], ['APPLICATIONS', '/partner-applications'],
       ['PAYOUTS', '/partner-payouts'], ['DEALERS', '/dealers'], ['PROMO', '/promo-codes'],
-      ['EMAIL', '/email-campaigns'], ['CDEK', '/cdek'], ['FORUM', '/forum']
+      ['EMAIL', '/email-campaigns'], ['CDEK', '/cdek'], ['FORUM', '/forum'], ['AI', '/ai']
     ]
     return destinations.find(([section]) => can(section))?.[1] || '/login'
   })

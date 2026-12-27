@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { PrismaClient } from '@prisma/client'
+import { Document, Packer, Paragraph } from 'docx'
+import express from 'express'
+import jwt from 'jsonwebtoken'
+import PDFDocument from 'pdfkit'
+
+const vector = [1, ...Array(255).fill(0)]
+
+async function docx(text) {
+  return Packer.toBuffer(new Document({ sections: [{ children: [new Paragraph(text)] }] }))
+}
+async function pdf(text) {
+  const document = new PDFDocument()
+  const parts = []
+  document.text(text)
+  document.end()
+  for await (const part of document) parts.push(part)
+  return Buffer.concat(parts)
+}
+
+test('closed assistant: permissions, document review, streaming, history and budget', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'angel-ai-test-'))
+  const database = join(directory, 'test.db')
+  process.env.DATABASE_URL = `file:${database}`
+  process.env.JWT_SECRET = 'ai-local-test-secret'
+  process.env.AW_AI_DAILY_USD = '2'
+  process.env.AW_AI_CALLS_PER_MINUTE = '50'
+  delete process.env.OPENAI_API_KEY
+  delete process.env.AW_AI_SERVICE_URL
+
+  const schema = execFileSync('npx', ['--no-install', 'prisma', 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'])
+  execFileSync('sqlite3', [database], { input: schema })
+  const { default: router } = await import('./adminAi.js')
+  const db = new PrismaClient()
+  const app = express()
+  app.use('/ai', express.json(), router)
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener))
+  })
+  t.after(async () => {
+    await new Promise(resolve => server.close(resolve))
+    await db.$disconnect()
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  const makeUser = (role, n) => db.user.create({ data: { name: role, email: `ai${n}@example.test`, password: 'unused', role } })
+  const staffRole = await db.adminRole.create({ data: { code: 'STAFF_' + 'A'.repeat(32), name: 'AI Tester', permissions: '["AI"]' } })
+  const [admin, observer, staff] = await Promise.all([makeUser('ADMIN', 1), makeUser('OBSERVER', 2), makeUser(staffRole.code, 3)])
+  const product = await db.product.create({ data: { title: 'Синтетический образец', slug: 'fixture-only', description: 'test fixture', price: 100 } })
+  const realFetch = globalThis.fetch
+  const send = async (path, method = 'GET', body, user = admin, adminPanel = true, signal) => {
+    const token = user && jwt.sign({ userId: user.id, purpose: 'session', adminPanel }, process.env.JWT_SECRET)
+    return realFetch(`http://127.0.0.1:${server.address().port}/ai${path}`, {
+      method, signal,
+      headers: {
+        ...(token ? { Authorization: 'Bearer ' + token } : {}),
+        ...(body && !(body instanceof FormData) ? { 'Content-Type': 'application/json' } : {})
+      },
+      body: body instanceof FormData ? body : body ? JSON.stringify(body) : undefined
+    })
+  }
+  const upload = (bytes, filename, documentId) => {
+    const form = new FormData()
+    form.append('file', new Blob([bytes]), filename)
+    if (!documentId) {
+      form.append('productId', product.id)
+      form.append('title', 'Тестовый протокол')
+    }
+    return documentId ? send(`/documents/${documentId}/versions`, 'POST', form) : send('/documents', 'POST', form)
+  }
+
+  assert.equal((await send('/config', 'GET', undefined, null)).status, 401)
+  assert.equal((await send('/config', 'GET', undefined, admin, false)).status, 403)
+  assert.equal((await send('/documents', 'GET', undefined, observer)).status, 403)
+  assert.equal((await send('/config', 'GET', undefined, staff)).status, 200)
+  assert.equal((await (await send('/config')).json()).providers[0].configured, false)
+
+  const chat = await (await send('/conversations', 'POST')).json()
+  const generation = `/conversations/${chat.id}/generate`
+  assert.equal((await send(generation, 'POST', { text: 'Что известно об образце?' })).status, 503)
+  assert.equal((await send(`/conversations/${chat.id}`, 'GET', undefined, staff)).status, 404)
+
+  // A synthetic upstream transport is only installed for this test process.
+  process.env.OPENAI_API_KEY = 'test-fixture-only'
+  let providerFailure = false
+  let slowStream = false
+  let prompts = []
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    assert.match(url, /^https:\/\/api\.openai\.com\//)
+    if (url.includes('/models/')) return Response.json({ id: 'test-model' })
+    if (providerFailure) return new Response(null, { status: 429 })
+    const body = JSON.parse(init.body)
+    if (url.endsWith('/embeddings')) {
+      return Response.json({ data: body.input.map((_, index) => ({ index, embedding: vector })), usage: { prompt_tokens: 10 } })
+    }
+    prompts.push(body.messages)
+    if (slowStream) {
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Часть ответа"}}]}\n\n'))
+          init.signal.addEventListener('abort', () => controller.error(init.signal.reason), { once: true })
+        }
+      }))
+    }
+    const frames = [
+      { choices: [{ delta: { content: 'Материал образца — стекло [1].' } }] },
+      { choices: [], usage: { prompt_tokens: 50, completion_tokens: 10 } }
+    ]
+    return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n')
+  })
+
+  assert.equal((await (await send('/check', 'POST', { provider: 'openai', model: 'gpt-5.4-mini' })).json()).state, 'connected')
+  const unknown = await (await send(generation, 'POST', { text: 'Пробный вопрос' })).text()
+  assert.match(unknown, /нет достаточной информации/)
+  assert.equal(prompts.length, 0)
+  assert.equal((await upload(Buffer.from('invalid'), 'invalid.pdf')).status, 400)
+  const uploaded = await upload(await docx('Материал синтетического образца — стекло.'), 'test.docx')
+  assert.equal(uploaded.status, 201, await uploaded.clone().text())
+  const first = await uploaded.json()
+  assert.equal(first.status, 'REVIEW', JSON.stringify(first))
+  assert.match((await (await send('/versions/' + first.id)).json()).extracted, /стекло/)
+  assert.equal((await send('/versions/' + first.id + '/publish', 'POST', { approved: false })).status, 400)
+  assert.equal((await send('/versions/' + first.id + '/publish', 'POST', { approved: true })).status, 200)
+
+  const document = (await (await send('/documents')).json())[0]
+  const draft = await (await upload(await pdf('SYNTHETIC DRAFT CONTENT'), 'new.pdf', document.id)).json()
+  assert.equal(draft.status, 'REVIEW', JSON.stringify(draft))
+  assert.match((await (await send('/versions/' + draft.id)).json()).extracted, /SYNTHETIC DRAFT CONTENT/)
+  const download = await send('/versions/' + draft.id + '/file')
+  assert.equal(download.status, 200)
+  assert.match(download.headers.get('content-disposition'), /^attachment/)
+  assert.equal(Buffer.from(await download.arrayBuffer()).subarray(0, 5).toString(), '%PDF-')
+
+  const stream = await send(generation, 'POST', { text: 'Из чего состоит образец? test@example.test' })
+  assert.equal(stream.status, 200)
+  const frames = (await stream.text()).trim().split('\n').map(line => JSON.parse(line))
+  assert.deepEqual(frames.map(frame => frame.type), ['start', 'delta', 'done'])
+  const reply = frames.at(-1).message
+  assert.equal(reply.status, 'COMPLETE')
+  assert.equal(reply.inputTokens, 60)
+  assert.equal(reply.outputTokens, 10)
+  assert.equal(reply.sources[0].versionId, first.id)
+  assert.doesNotMatch(JSON.stringify(prompts), /SYNTHETIC DRAFT CONTENT|test@example\.test/)
+  assert.match(JSON.stringify(prompts), /Пробный вопрос/)
+  assert.equal((await (await send('/conversations?q=СОСТОИТ')).json()).length, 1)
+  await send('/conversations/' + chat.id, 'PATCH', { title: 'Тестовый диалог' })
+  assert.equal((await (await send('/conversations/' + chat.id)).json()).title, 'Тестовый диалог')
+
+  assert.equal((await send('/versions/' + draft.id + '/publish', 'POST', { approved: true })).status, 200)
+  const versions = (await (await send('/documents')).json())[0].versions
+  assert.deepEqual(versions.map(version => version.status), ['PUBLISHED', 'ARCHIVED'])
+
+  slowStream = true
+  const stop = new AbortController()
+  const streaming = await send(generation, 'POST', { regenerate: true }, admin, true, stop.signal)
+  const reader = streaming.body.getReader()
+  let received = ''
+  while (!received.includes('Часть ответа')) {
+    const chunk = await reader.read()
+    assert.equal(chunk.done, false)
+    received += Buffer.from(chunk.value).toString('utf8')
+  }
+  stop.abort()
+  await reader.cancel().catch(() => {})
+  let stopped
+  for (let attempt = 0; attempt < 30; attempt++) {
+    stopped = await db.aiMessage.findFirst({ where: { conversationId: chat.id }, orderBy: { id: 'desc' } })
+    if (stopped.status === 'STOPPED') break
+    await new Promise(resolve => setTimeout(resolve, 25))
+  }
+  assert.equal(stopped?.status, 'STOPPED')
+  assert.equal(stopped.text, 'Часть ответа')
+  slowStream = false
+
+  providerFailure = true
+  const failed = await (await send(generation, 'POST', { regenerate: true })).text()
+  assert.match(failed, /лимит запросов/)
+  providerFailure = false
+  process.env.AW_AI_CALLS_PER_MINUTE = '1'
+  assert.match(await (await send(generation, 'POST', { regenerate: true })).text(), /лимит запросов/)
+  process.env.AW_AI_CALLS_PER_MINUTE = '50'
+  process.env.AW_AI_DAILY_USD = '0.000001'
+  assert.match(await (await send(generation, 'POST', { regenerate: true })).text(), /дневной бюджет/)
+  assert.ok(await db.aiUsage.count({ where: { status: 'REPORTED' } }))
+  assert.equal((await send('/conversations/' + chat.id, 'DELETE')).status, 204)
+  assert.equal((await send('/documents/' + document.id, 'DELETE')).status, 204)
+  assert.equal(await db.aiChunk.count(), 0)
+})

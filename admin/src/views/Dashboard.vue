@@ -37,6 +37,10 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 3h12a4 4 0 0 1 4 4v14H8a4 4 0 0 0-4-4z"/><path d="M4 3v14a4 4 0 0 1 4 4M8 7h8M8 11h8"/></svg>
             <span class="nav-text">Блог</span>
           </router-link>
+          <router-link v-if="authStore.can('AI')" to="/ai" class="nav-item" @click="closeMobileMenu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2l2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7L12 2Z"/></svg>
+            <span class="nav-text">Angel Wings AI</span>
+          </router-link>
           <router-link v-if="authStore.can('FORUM')" to="/forum" class="nav-item" @click="closeMobileMenu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 8h10M7 12h7M7 16h5"/></svg>
             <span class="nav-text">Розыгрыш</span>
