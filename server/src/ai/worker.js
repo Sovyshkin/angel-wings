@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import { once } from 'node:events'
-import { getModel, providerAdapter, sameSecret } from './providers.js'
+import { getModel, providerAdapter, providerErrorHeader, sameSecret } from './providers.js'
 
 const secret = process.env.AW_AI_SERVICE_TOKEN?.trim()
 if (!secret || secret.length < 32) throw new Error('AW_AI_SERVICE_TOKEN must contain at least 32 characters')
@@ -41,9 +41,10 @@ app.post(['/check', '/embed', '/chat'], async (req, res) => {
     res.end('{"done":true}\n')
   } catch (error) {
     if (res.destroyed) return
-    console.warn('[AI_WORKER]', req.path, error.status || 502)
-    if (res.headersSent) res.end('{"error":true}\n')
-    else res.sendStatus(error.status || 502)
+    console.warn('[AI_WORKER]', req.path, error.status || 502, error.providerCode || '')
+    if (res.headersSent) return res.end('{"error":true}\n')
+    if (error.status === 429 && error.providerCode) res.set(providerErrorHeader, error.providerCode)
+    res.sendStatus(error.status || 502)
   }
 })
 

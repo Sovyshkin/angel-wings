@@ -90,6 +90,7 @@ test('closed assistant: permissions, document review, streaming, history and bud
   // A synthetic upstream transport is only installed for this test process.
   process.env.OPENAI_API_KEY = 'test-fixture-only'
   let providerFailure = false
+  let embeddingError
   let slowStream = false
   let prompts = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -98,6 +99,7 @@ test('closed assistant: permissions, document review, streaming, history and bud
     if (providerFailure) return new Response(null, { status: 429 })
     const body = JSON.parse(init.body)
     if (url.endsWith('/embeddings')) {
+      if (embeddingError) return Response.json({ error: embeddingError }, { status: 429 })
       return Response.json({ data: body.input.map((_, index) => ({ index, embedding: vector })), usage: { prompt_tokens: 10 } })
     }
     prompts.push(body.messages)
@@ -161,7 +163,23 @@ test('closed assistant: permissions, document review, streaming, history and bud
   await send('/conversations/' + chat.id, 'PATCH', { title: 'Тестовый диалог' })
   assert.equal((await (await send('/conversations/' + chat.id)).json()).title, 'Тестовый диалог')
 
-  assert.equal((await send('/versions/' + draft.id + '/publish', 'POST', { approved: true })).status, 200)
+  const publishDraft = () => send('/versions/' + draft.id + '/publish', 'POST', { approved: true })
+  embeddingError = { code: 'credit_balance_exhausted', type: 'insufficient_quota', message: 'raw provider details' }
+  const quotaFailure = await publishDraft()
+  assert.equal(quotaFailure.status, 429)
+  assert.deepEqual(await quotaFailure.json(), { error: 'У OpenAI закончились средства на балансе API' })
+  const failedDraft = await (await send('/versions/' + draft.id)).json()
+  assert.equal(failedDraft.status, 'INDEX_FAILED')
+  assert.equal(failedDraft.error, 'У OpenAI закончились средства на балансе API')
+  assert.match(failedDraft.extracted, /SYNTHETIC DRAFT CONTENT/)
+
+  embeddingError = { code: 'rate_limit_exceeded' }
+  const rateFailure = await publishDraft()
+  assert.equal(rateFailure.status, 429)
+  assert.match((await rateFailure.json()).error, /временный лимит/)
+
+  embeddingError = undefined
+  assert.equal((await publishDraft()).status, 200)
   const versions = (await (await send('/documents')).json())[0].versions
   assert.deepEqual(versions.map(version => version.status), ['PUBLISHED', 'ARCHIVED'])
 
@@ -225,6 +243,7 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
 
   const paths = []
   let unreachable = false
+  let workerLimit
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.ok(url.startsWith('https://worker.example.test/ai/'), url)
     assert.equal(options.headers.Authorization, 'Bearer ' + env.AW_AI_SERVICE_TOKEN)
@@ -232,7 +251,12 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
     paths.push(path)
     if (unreachable) throw new Error('test connection refused')
     if (path === '/ai/check') return new Response(null, { status: 204 })
-    if (path === '/ai/embed') return Response.json({ vectors: [vector] })
+    if (path === '/ai/embed') {
+      if (workerLimit) return new Response('Too Many Requests', {
+        status: 429, headers: workerLimit
+      })
+      return Response.json({ vectors: [vector] })
+    }
     return new Response('{"text":"answer"}\n{"done":true}\n')
   })
 
@@ -244,7 +268,12 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
   for await (const frame of adapter.stream(model, [{ role: 'user', content: 'test' }])) frames.push(frame)
   assert.deepEqual(frames, [{ text: 'answer' }])
 
+  workerLimit = { 'X-AW-AI-Error-Code': 'project_spend_limit_exceeded' }
+  await assert.rejects(adapter.embed(['test']), { status: 429, message: 'Достигнут лимит расходов проекта OpenAI' })
+  workerLimit = {}
+  await assert.rejects(adapter.embed(['test']), { status: 429, message: 'Достигнут лимит запросов или средств у поставщика' })
+
   unreachable = true
   await assert.rejects(adapter.check(model.id), { status: 502 })
-  assert.deepEqual(paths, ['/ai/check', '/ai/embed', '/ai/chat', '/ai/check'])
+  assert.deepEqual(paths, ['/ai/check', '/ai/embed', '/ai/chat', '/ai/embed', '/ai/embed', '/ai/check'])
 })

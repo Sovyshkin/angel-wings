@@ -3,6 +3,19 @@ import { timingSafeEqual } from 'node:crypto'
 export const embeddingModel = 'text-embedding-3-small'
 export const embeddingsProvider = 'openai'
 export const outputLimit = 1600
+export const providerErrorHeader = 'X-AW-AI-Error-Code'
+const rateLimitMessages = new Map([
+  ['credit_balance_exhausted', 'У OpenAI закончились средства на балансе API'],
+  ['insufficient_quota', 'Исчерпана квота OpenAI API. Проверьте баланс и лимиты'],
+  ['billing_hard_limit_reached', 'Достигнут лимит расходов OpenAI API'],
+  ['organization_spend_limit_exceeded', 'Достигнут лимит расходов организации OpenAI'],
+  ['organization_usage_limit_exceeded', 'Исчерпан лимит использования OpenAI API для организации'],
+  ['project_spend_limit_exceeded', 'Достигнут лимит расходов проекта OpenAI'],
+  ['api_key_spend_limit_exceeded', 'Достигнут лимит расходов для ключа OpenAI API'],
+  ['rate_limit_exceeded', 'Превышен временный лимит запросов или токенов OpenAI. Повторите попытку позже'],
+  ['rate_limit_error', 'Превышен временный лимит запросов или токенов OpenAI. Повторите попытку позже'],
+  ['slow_down', 'OpenAI просит снизить частоту запросов. Повторите попытку позже']
+])
 function rate(name, fallback) {
   const value = Number(process.env[name] || fallback)
   return Number.isFinite(value) && value > 0 && value <= 1000 ? value : fallback
@@ -72,9 +85,19 @@ async function request(url, secret, body, signal, timeout = 60_000) {
         await response.body?.cancel()
         throw aiError(503, 'На AI-сервисе отсутствует ключ API')
       }
+      if (response.status === 429) {
+        const forwardedCode = response.headers.get(providerErrorHeader)
+        const payload = await response.json().catch(() => null)
+        const providerError = payload?.error
+        const providerCode = [forwardedCode, providerError?.code, providerError?.type]
+          .find(code => rateLimitMessages.has(code))
+        throw Object.assign(
+          aiError(429, rateLimitMessages.get(providerCode) || 'Достигнут лимит запросов или средств у поставщика'),
+          { providerCode }
+        )
+      }
       await response.body?.cancel()
       if (response.status === 401 || response.status === 403) throw aiError(502, 'API отклонил ключ или доступ к модели')
-      if (response.status === 429) throw aiError(429, 'Достигнут лимит запросов или средств у поставщика')
       throw aiError(502, `Поставщик ИИ вернул ошибку HTTP ${response.status}`)
     }
     return response

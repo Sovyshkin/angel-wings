@@ -29,7 +29,7 @@
         <button type="button" class="ai-small" @click="download(detail)">Скачать оригинал</button>
         <button v-if="canRetryExtraction(detail)" type="button" class="ai-small" :disabled="working" @click="retryExtraction(detail)">Повторить извлечение</button>
       </div>
-      <p v-if="detail.error" class="ai-error">{{ detail.error }}</p>
+      <p v-if="detail.error && detail.error !== error" class="ai-error">{{ detail.error }}</p>
       <pre v-if="detail.extracted" class="ai-extracted">{{ detail.extracted }}</pre>
       <div v-if="canPublish(detail)" class="ai-approval">
         <label><input v-model="approved" type="checkbox" :disabled="working"> Я проверил текст и разрешаю передать его поставщику ИИ для индексации и ответов.</label>
