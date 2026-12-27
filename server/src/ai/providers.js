@@ -134,8 +134,10 @@ const localAdapters = { openai: () => process.env.OPENAI_API_KEY?.trim() ? openA
 
 export function providerAdapter(id, { localOnly = false } = {}) {
   if (!Object.hasOwn(localAdapters, id)) return null
-  const base = !localOnly && process.env.AW_AI_SERVICE_URL?.trim().replace(/\/+$/, '')
-  if (!base) return localAdapters[id]()
+  if (localOnly) return localAdapters[id]()
+
+  const base = process.env.AW_AI_SERVICE_URL?.trim().replace(/\/+$/, '')
+  if (!base) return process.env.AW_AI_REQUIRE_WORKER === 'true' ? null : localAdapters[id]()
   const secret = process.env.AW_AI_SERVICE_TOKEN?.trim()
   if (!secret || secret.length < 32) return null
   return {

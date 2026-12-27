@@ -9,6 +9,7 @@ import { Document, Packer, Paragraph } from 'docx'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import PDFDocument from 'pdfkit'
+import { getModel, providerAdapter } from '../ai/providers.js'
 
 const vector = [1, ...Array(255).fill(0)]
 
@@ -33,6 +34,7 @@ test('closed assistant: permissions, document review, streaming, history and bud
   process.env.AW_AI_CALLS_PER_MINUTE = '50'
   delete process.env.OPENAI_API_KEY
   delete process.env.AW_AI_SERVICE_URL
+  delete process.env.AW_AI_REQUIRE_WORKER
 
   const schema = execFileSync('npx', ['--no-install', 'prisma', 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'])
   execFileSync('sqlite3', [database], { input: schema })
@@ -191,4 +193,51 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.equal((await send('/conversations/' + chat.id, 'DELETE')).status, 204)
   assert.equal((await send('/documents/' + document.id, 'DELETE')).status, 204)
   assert.equal(await db.aiChunk.count(), 0)
+})
+
+test('remote-only AI routes checks, embeddings and chat to the worker without falling back', async t => {
+  const env = {
+    AW_AI_SERVICE_URL: 'https://worker.example.test/ai/',
+    AW_AI_SERVICE_TOKEN: 'synthetic-shared-worker-token-123456',
+    AW_AI_REQUIRE_WORKER: 'true',
+    OPENAI_API_KEY: 'synthetic-key-for-this-test'
+  }
+  const original = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  Object.assign(process.env, env)
+
+  delete process.env.AW_AI_SERVICE_URL
+  assert.equal(providerAdapter('openai'), null)
+  assert.ok(providerAdapter('openai', { localOnly: true }))
+  process.env.AW_AI_SERVICE_URL = env.AW_AI_SERVICE_URL
+
+  const paths = []
+  let unreachable = false
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.startsWith('https://worker.example.test/ai/'), url)
+    assert.equal(options.headers.Authorization, 'Bearer ' + env.AW_AI_SERVICE_TOKEN)
+    const path = new URL(url).pathname
+    paths.push(path)
+    if (unreachable) throw new Error('test connection refused')
+    if (path === '/ai/check') return new Response(null, { status: 204 })
+    if (path === '/ai/embed') return Response.json({ vectors: [vector] })
+    return new Response('{"text":"answer"}\n{"done":true}\n')
+  })
+
+  const model = getModel('openai', 'gpt-5.4-mini')
+  const adapter = providerAdapter('openai')
+  await adapter.check(model.id)
+  assert.deepEqual((await adapter.embed(['test'])).vectors, [vector])
+  const frames = []
+  for await (const frame of adapter.stream(model, [{ role: 'user', content: 'test' }])) frames.push(frame)
+  assert.deepEqual(frames, [{ text: 'answer' }])
+
+  unreachable = true
+  await assert.rejects(adapter.check(model.id), { status: 502 })
+  assert.deepEqual(paths, ['/ai/check', '/ai/embed', '/ai/chat', '/ai/check'])
 })
