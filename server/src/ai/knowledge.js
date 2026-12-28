@@ -1,5 +1,5 @@
 import { Worker } from 'node:worker_threads'
-import { aiError, embeddingModel } from './providers.js'
+import { aiError, embeddingModel, upstreamId } from './providers.js'
 
 export const maxDocumentBytes = 8 * 1024 * 1024
 export const maxChunks = 120
@@ -115,32 +115,57 @@ function cosine(a, b) {
   return aa && bb ? dot / Math.sqrt(aa * bb) : 0
 }
 
-export const publishedChunks = { embeddingModel, version: { status: 'PUBLISHED' } }
+export const localSearchIndex = 'keyword'
+export const usesLocalKnowledgeSearch = () => upstreamId() === 'tokengate'
+const publishedChunks = { version: { status: 'PUBLISHED' } }
+export const publishedVectorChunks = { ...publishedChunks, embeddingModel }
+const normalize = value => value.toLocaleLowerCase('ru').replace(/ё/g, 'е').replace(/[^\p{L}\d]+/gu, ' ').trim()
+const ignoredWords = new Set('что как где чем чего когда какой какая какие можно есть это для про или при мне его ее него нее расскажи скажи который которая которые'.split(' '))
 
-export async function searchKnowledge(db, query, question) {
+export async function searchKnowledge(db, query, question, previousQuestion = '') {
   const rows = await db.aiChunk.findMany({
-    where: publishedChunks, take: maxIndexChunks,
+    where: { ...publishedChunks, embeddingModel: { in: [embeddingModel, localSearchIndex] } },
+    take: maxIndexChunks,
     select: {
-      text: true, position: true, embedding: true,
+      text: true, position: true, embedding: Boolean(query), embeddingModel: true,
       version: { select: {
         id: true, number: true, document: { select: { title: true, productTitle: true, productId: true } }
       } }
     }
   })
+  if (!rows.length) return []
   const products = await db.product.findMany({
     where: { id: { in: [...new Set(rows.map(row => row.version.document.productId))] } },
     select: { id: true, title: true }
   })
   const titles = new Map(products.map(product => [product.id, product.title]))
   const threshold = Number(process.env.AW_AI_MIN_SIMILARITY || 0.39)
-  const normalize = value => String(value).toLocaleLowerCase('ru').replace(/[^\p{L}\d]+/gu, ' ').trim()
-  const phrase = normalize(question)
+  const phrase = ` ${normalize(question)} `
+  const previous = ` ${normalize(previousQuestion)} `
+  const terms = new Set(phrase.trim().split(' ').filter(term => term.length >= 3 && !ignoredWords.has(term)))
+  const namedProducts = text => products.filter(product => {
+    const title = normalize(product.title)
+    return title.length > 2 && text.includes(` ${title} `)
+  }).map(product => product.id)
+  const currentProducts = namedProducts(phrase)
+  const named = new Set(currentProducts.length ? currentProducts : namedProducts(previous))
   const ranked = rows.flatMap(row => {
-    const title = titles.get(row.version.document.productId)
+    const productId = row.version.document.productId
+    const title = titles.get(productId)
     if (!title) return []
-    const score = cosine(query, JSON.parse(row.embedding))
-    if (score < threshold) return []
-    return [{ ...row, score: score + (normalize(title).length > 2 && phrase.includes(normalize(title)) ? 0.12 : 0), title }]
+    if (query && row.embeddingModel === embeddingModel) {
+      const score = cosine(query, JSON.parse(row.embedding))
+      if (score < threshold) return []
+      return [{ ...row, score: score + (currentProducts.includes(productId) ? 0.12 : 0), title }]
+    }
+
+    if (named.size && !named.has(productId)) return []
+    const words = new Set(normalize(row.text).split(' '))
+    let matches = 0
+    for (const term of terms) if (words.has(term)) matches++
+    if (!matches && !currentProducts.includes(productId)) return []
+    const score = matches / Math.max(terms.size, 1) + (named.has(productId) ? 0.12 : 0)
+    return [{ ...row, score, title }]
   }).sort((a, b) => b.score - a.score)
   const countByVersion = new Map()
   const results = []

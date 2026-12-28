@@ -93,9 +93,11 @@ test('closed assistant: permissions, document review, streaming, history and bud
   let providerFailure = false
   let embeddingError
   let slowStream = false
+  let tokenGateMode = false
   let prompts = []
   t.mock.method(globalThis, 'fetch', async (url, init) => {
-    assert.match(url, /^https:\/\/api\.openai\.com\//)
+    if (tokenGateMode) assert.equal(url, 'https://tokengateai.ru/v1/chat/completions')
+    else assert.match(url, /^https:\/\/api\.openai\.com\//)
     if (url.includes('/models/')) return Response.json({ id: 'test-model' })
     if (providerFailure) return new Response(null, { status: 429 })
     const body = JSON.parse(init.body)
@@ -216,6 +218,30 @@ test('closed assistant: permissions, document review, streaming, history and bud
   process.env.AW_AI_DAILY_USD = '0.000001'
   assert.match(await (await send(generation, 'POST', { regenerate: true })).text(), /дневной бюджет/)
   assert.ok(await db.aiUsage.count({ where: { status: 'REPORTED' } }))
+
+  process.env.AW_AI_DAILY_USD = '2'
+  process.env.AW_AI_UPSTREAM = 'tokengate'
+  process.env.TOKENGATE_API_KEY = 'synthetic-tokengate-key'
+  tokenGateMode = true
+  const localDraft = await (await upload(await docx('Материал синтетического образца — стекло. Хранение в сухом месте.'), 'Протокол.docx', document.id)).json()
+  await db.aiVersion.update({ where: { id: localDraft.id }, data: { status: 'INDEX_FAILED', error: 'HTTP 404' } })
+  const before = await db.aiUsage.count()
+  assert.equal((await send('/versions/' + localDraft.id + '/publish', 'POST', { approved: true })).status, 200)
+  assert.equal(await db.aiUsage.count(), before)
+  assert.equal((await db.aiChunk.findFirst({ where: { versionId: localDraft.id } })).embeddingModel, 'keyword')
+  const tokenGateChat = await (await send('/conversations', 'POST')).json()
+  const tokenGateGeneration = '/conversations/' + tokenGateChat.id + '/generate'
+  const localReply = (await (await send(tokenGateGeneration, 'POST', { text: 'Какой материал у образца?' })).text())
+    .trim().split('\n').map(line => JSON.parse(line)).at(-1).message
+  assert.equal(localReply.status, 'COMPLETE')
+  assert.equal(localReply.sources[0].versionId, localDraft.id)
+  assert.equal(await db.aiUsage.count(), before + 1)
+  const unrelated = await (await send(tokenGateGeneration, 'POST', { text: 'Что известно о марсоходе?' })).text()
+  assert.match(unrelated, /нет достаточной информации/)
+  assert.equal(await db.aiUsage.count(), before + 1)
+  delete process.env.AW_AI_UPSTREAM
+  delete process.env.TOKENGATE_API_KEY
+
   assert.equal((await send('/conversations/' + chat.id, 'DELETE')).status, 204)
   assert.equal((await send('/documents/' + document.id, 'DELETE')).status, 204)
   assert.equal(await db.aiChunk.count(), 0)

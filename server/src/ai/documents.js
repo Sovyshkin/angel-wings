@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import multer from 'multer'
 import { aiError, embedRate, embeddingModel, embeddingsProvider, providerAdapter } from './providers.js'
-import { chunkText, extractDocument, fileInfo, maxDocumentBytes, maxIndexChunks, redactContactDetails, validateVectors } from './knowledge.js'
+import { chunkText, extractDocument, fileInfo, localSearchIndex, maxDocumentBytes, maxIndexChunks, redactContactDetails, usesLocalKnowledgeSearch, validateVectors } from './knowledge.js'
 import { estimateTokens, finalizeUsage, reserveUsage } from './usage.js'
 
 const versionInfo = {
@@ -114,8 +114,9 @@ export function documentsRoutes(db, route) {
     const product = await db.product.findUnique({ where: { id: version.document.productId }, select: { title: true } })
     if (!product) throw aiError(409, 'Привязанный товар удалён')
     if (req.body?.approved !== true) throw aiError(400, 'Подтвердите проверку текста и разрешение на передачу провайдеру')
-    const adapter = providerAdapter(embeddingsProvider)
-    if (!adapter) throw aiError(503, 'Настройте подключение OpenAI для индексации')
+    const localSearch = usesLocalKnowledgeSearch()
+    const adapter = localSearch ? null : providerAdapter(embeddingsProvider)
+    if (!localSearch && !adapter) throw aiError(503, 'Настройте подключение OpenAI для индексации')
     const chunks = chunkText(redactContactDetails(version.extracted))
     const input = chunks.map(text => `${product.title.slice(0, 180)}\n${text}`)
     const claim = await db.aiVersion.updateMany({
@@ -124,13 +125,16 @@ export function documentsRoutes(db, route) {
     })
     if (!claim.count) throw aiError(409, 'Эта версия уже обработана или обрабатывается')
 
-    let usageId, usage
+    let usageId, usage, vectors
     const start = Date.now()
     try {
-      usageId = await reserveUsage(db, req.user.id, 'INDEX', embeddingsProvider, embeddingModel, Math.ceil(estimateTokens(input) * embedRate()))
-      const result = await adapter.embed(input)
-      usage = result.usage
-      validateVectors(result.vectors, chunks.length)
+      if (adapter) {
+        usageId = await reserveUsage(db, req.user.id, 'INDEX', embeddingsProvider, embeddingModel, Math.ceil(estimateTokens(input) * embedRate()))
+        const result = await adapter.embed(input)
+        usage = result.usage
+        vectors = result.vectors
+        validateVectors(vectors, chunks.length)
+      }
       await db.$transaction(async tx => {
         await tx.aiVersion.update({ where: { id }, data: { status: 'PUBLISHED', publishedAt: new Date(), publishedBy: req.user.id } })
         if (await tx.aiVersion.count({ where: newerPublished })) throw aiError(409, 'Уже опубликована более новая версия документа')
@@ -139,7 +143,9 @@ export function documentsRoutes(db, route) {
           throw aiError(409, 'Достигнут лимит индекса. Удалите устаревшие документы')
         }
         await tx.aiChunk.createMany({ data: chunks.map((text, position) => ({
-          versionId: id, position, text, embeddingModel, embedding: JSON.stringify(result.vectors[position])
+          versionId: id, position, text,
+          embeddingModel: localSearch ? localSearchIndex : embeddingModel,
+          embedding: vectors ? JSON.stringify(vectors[position]) : '[]'
         })) })
       })
       res.json({ status: 'PUBLISHED' })

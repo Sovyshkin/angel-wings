@@ -1,6 +1,6 @@
 import { once } from 'node:events'
 import { aiError, effectiveAiSettings, embedRate, embeddingModel, embeddingsProvider, getModel, outputLimit, providerAdapter } from './providers.js'
-import { publishedChunks, redactContactDetails, searchKnowledge, validateVectors } from './knowledge.js'
+import { publishedVectorChunks, redactContactDetails, searchKnowledge, usesLocalKnowledgeSearch, validateVectors } from './knowledge.js'
 import { estimateTokens, finalizeUsage, reserveUsage } from './usage.js'
 
 const noInformation = 'Я виртуальный консультант Angel Wings. В опубликованной документации пока нет достаточной информации для ответа. Уточните название продукта или обратитесь к специалисту Angel Wings.'
@@ -126,10 +126,11 @@ export async function generateReply(db, req, res) {
 
   try {
     await frame({ type: 'start', id: active.reply.id })
-    if (await db.aiChunk.findFirst({ where: publishedChunks, select: { id: true } })) {
+    const earlier = active.history.filter(item => item.role === 'user').at(-2)?.text || ''
+    let vector
+    if (!usesLocalKnowledgeSearch() && await db.aiChunk.findFirst({ where: publishedVectorChunks, select: { id: true } })) {
       const embeddings = providerAdapter(embeddingsProvider)
       if (!embeddings) throw aiError(503, 'Настройте подключение для поиска по базе знаний')
-      const earlier = active.history.filter(item => item.role === 'user').at(-2)?.text || ''
       const query = [earlier.slice(0, 300), active.question].filter(Boolean).join('\n')
       const result = await metered('SEARCH', embeddingsProvider, embeddingModel, Math.ceil(estimateTokens([query]) * embedRate()), async report => {
         const embedded = await embeddings.embed([query], signal)
@@ -137,8 +138,9 @@ export async function generateReply(db, req, res) {
         return embedded
       })
       validateVectors(result.vectors, 1)
-      retrieved = await searchKnowledge(db, result.vectors[0], active.question)
+      vector = result.vectors[0]
     }
+    retrieved = await searchKnowledge(db, vector, active.question, earlier)
 
     if (!retrieved.length) {
       answer = noInformation
