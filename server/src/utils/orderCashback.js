@@ -3,6 +3,12 @@ import { creditUserPoints, USER_POINT_TYPES } from './userPoints.js'
 
 const STARTS_AT = Date.parse('2026-12-22T00:00:00+03:00')
 const ENDS_AT = Date.parse('2027-01-01T00:00:00+03:00')
+const PERCENT = 10
+const inCashbackPeriod = date => Number(date) >= STARTS_AT && Number(date) < ENDS_AT
+
+export function activeOrderCashback(now = new Date()) {
+  return inCashbackPeriod(now) ? { percent: PERCENT, endsAt: new Date(ENDS_AT).toISOString() } : null
+}
 
 // Call inside the transaction that changes the order. The order write
 // serializes concurrent payment notifications in SQLite.
@@ -15,7 +21,7 @@ export async function syncOrderCashback(tx, orderId, { confirmedPayment = false,
       items: { select: { quantity: true, price: true } }
     }
   })
-  if (!order?.userId || order.createdAt < STARTS_AT || order.createdAt >= ENDS_AT) return
+  if (!order?.userId || !inCashbackPeriod(order.createdAt)) return
 
   const batchId = `order-cashback-2026:${orderId}`
   const transactions = await tx.userPointTransaction.findMany({
@@ -38,7 +44,7 @@ export async function syncOrderCashback(tx, orderId, { confirmedPayment = false,
   const netGoods = Math.max(0, subtotal - Math.round((order.discountAmount || 0) * 100))
   const billedTotal = Math.round(getBilledOrderTotal(order) * 100)
   const delivery = Math.max(0, Math.round(order.total * 100) - netGoods)
-  const eligiblePoints = Math.max(0, Math.floor(Math.min(netGoods, billedTotal - delivery) / 1000))
+  const eligiblePoints = Math.max(0, Math.floor(Math.min(netGoods, billedTotal - delivery) / (10000 / PERCENT)))
   const expected = paid ? (confirmedPayment ? eligiblePoints : Math.min(eligiblePoints, largestAward)) : 0
   const amount = expected - credited
 
@@ -46,7 +52,7 @@ export async function syncOrderCashback(tx, orderId, { confirmedPayment = false,
     await creditUserPoints(tx, {
       userId: order.userId, orderId, batchId, amount, createdById,
       type: USER_POINT_TYPES.ORDER_CASHBACK,
-      message: `10% баллами за заказ №${orderId}`
+      message: `${PERCENT}% баллами за заказ №${orderId}`
     })
   } else if (amount < 0) {
     // Keep the full adjustment even if the customer already spent the points.

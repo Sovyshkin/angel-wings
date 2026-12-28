@@ -110,7 +110,7 @@
 .ai-metrics dt { color: var(--text-secondary); }
 .ai-metrics dd { font-variant-numeric: tabular-nums; text-align: right; }
 .ai-sources { list-style: none; }
-.ai-source { text-align: left; padding: .45rem 0; width: 100%; color: var(--text-primary); font-size: .78rem; background: none; border: 0; border-top: 1px solid var(--border); cursor: pointer; overflow-wrap: anywhere; }
+.ai-source { display: block; text-align: left; text-decoration: none; padding: .45rem 0; width: 100%; color: var(--text-primary); font-size: .78rem; background: none; border: 0; border-top: 1px solid var(--border); cursor: pointer; overflow-wrap: anywhere; }
 .ai-source span { display: block; font-size: .7rem; color: var(--text-secondary); }
 .ai-source:hover b, .ai-version-link:hover b { text-decoration: underline; }
 .ai-library { padding: .8rem 1rem; }

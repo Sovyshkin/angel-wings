@@ -2,6 +2,7 @@ import { normalizeRussianPhone } from '../../../shared/phone.mjs'
 import express from 'express'
 import { PrismaClient } from '@prisma/client'
 import cdek from '../services/cdek.js'
+import { addInsuranceToCalculation, quoteCdekDelivery, roundMoney } from '../services/deliveryQuote.js'
 import yandexGeocoder from '../services/yandexGeocoder.js'
 import { extractCdekMessages, extractLatestCdekStatus, mapCdekStatusToLocal } from '../utils/cdekStatus.js'
 import { authenticate, requireAdmin } from '../middleware/auth.js'
@@ -33,29 +34,6 @@ const CDEK_BOXES = [
   { code: 'S', length: 21, width: 20, height: 11, maxWeight: 2000 },
   { code: 'M', length: 33, width: 25, height: 15, maxWeight: 5000 }
 ]
-
-const CDEK_INSURANCE_RATE = 0.0075
-
-function roundMoney(value) {
-  return Math.round((Number(value) || 0) * 100) / 100
-}
-
-function addInsuranceToCalculation(result, declaredValue) {
-  const normalizedDeclaredValue = Math.max(0, Number(declaredValue) || 0)
-  const baseDeliveryPrice = Math.max(0, Number(
-    result?.total_sum ?? result?.total_price ?? result?.delivery_sum ?? 0
-  ) || 0)
-  const insurancePrice = roundMoney(normalizedDeclaredValue * CDEK_INSURANCE_RATE)
-
-  return {
-    ...result,
-    base_delivery_sum: roundMoney(baseDeliveryPrice),
-    insurance_sum: insurancePrice,
-    insurance_rate: CDEK_INSURANCE_RATE,
-    declared_value: roundMoney(normalizedDeclaredValue),
-    total_sum: roundMoney(baseDeliveryPrice + insurancePrice)
-  }
-}
 
 async function ensureCdekBoxesTable() {
   // Raw SQL keeps this setting available even if Prisma Client was not regenerated after deployment.
@@ -121,7 +99,7 @@ router.post('/calculate-by-tariff', async (req, res) => {
       return res.status(400).json({ error: 'Необходимо указать to_code и weight' })
     }
 
-    const result = await cdek.calculateDeliveryWithDestinationTariff({
+    const result = await quoteCdekDelivery({
       tariff_code: tariff_code || 136,
       from_code,
       to_code,
@@ -129,10 +107,11 @@ router.post('/calculate-by-tariff', async (req, res) => {
       weight,
       length,
       width,
-      height
+      height,
+      declared_value
     })
 
-    res.json(addInsuranceToCalculation(result, declared_value))
+    res.json(result)
   } catch (error) {
     console.error('[CDEK] Calculate by tariff error:', error)
     res.status(400).json(error.data || { error: error.message })

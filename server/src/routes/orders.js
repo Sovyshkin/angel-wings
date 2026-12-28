@@ -1,6 +1,8 @@
 import { normalizeRussianPhone } from '../../../shared/phone.mjs'
+import { INTERNAL_COURIER_MIN_ORDER_AMOUNT } from '../../../shared/checkoutDelivery.mjs'
 import { Router } from 'express'
 import { claimOffers } from '../services/orderPromotions.js'
+import { checkOrderPromoCode, logPromoCheck, PROMO_UNAVAILABLE } from '../services/orderPromoCode.js'
 import { PrismaClient } from '@prisma/client'
 import { authenticate, requireAdmin } from '../middleware/auth.js'
 import cdek from '../services/cdek.js'
@@ -13,10 +15,9 @@ import { decryptMarketingPayload } from '../utils/marketingToken.js'
 import { syncPartnerCommissionForOrder } from '../utils/partnerCommission.js'
 import { normalizePointAmount, spendUserPoints } from '../utils/userPoints.js'
 import { grantConsultationRewardsForPaidOrder } from '../utils/consultationReward.js'
-import { isActivePartner, isOwnPartnerPromoCode } from '../utils/promoEligibility.js'
+import { isActivePartner } from '../utils/promoEligibility.js'
 import { customerPartnerBinding } from '../utils/customerPartnerBinding.js'
 import { hasUserUsedSinglePromo } from '../utils/promoUsage.js'
-import { personalPromoError } from '../utils/personalPromo.js'
 import { calculatePromoDiscount } from '../utils/checkoutDiscounts.js'
 import { ensureCdekOrderRegistered } from '../services/cdekOrderRegistration.js'
 import { assertOrderStockAvailable } from '../utils/orderStock.js'
@@ -27,10 +28,8 @@ import { normalizeDirectAttribution } from '../utils/directAttribution.js'
 
 const router = Router()
 const prisma = new PrismaClient()
-const PROMO_UNAVAILABLE = 'Промокод недоступен'
 const VALID_STATUSES = ['PENDING', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'RETURNED', 'CANCELLED']
 const ADDABLE_ORDER_STATUSES = ['PENDING', 'PROCESSING']
-const INTERNAL_COURIER_MIN_ORDER_AMOUNT = 5000
 let clientRequestIdPersistenceAvailable = true
 const ORDER_INCLUDE = {
   items: {
@@ -45,117 +44,6 @@ const ORDER_INCLUDE = {
 // Customer order endpoints do not expose referral attribution.
 function customerOrder({ partnerId, ...order }) {
   return order
-}
-
-function normalizePromoCodeValue(code) {
-  return String(code || '').trim().toUpperCase()
-}
-
-async function findPromoCodeByCode(code) {
-  const rawCode = String(code || '').trim()
-  const normalizedCode = normalizePromoCodeValue(rawCode)
-
-  if (!normalizedCode) return null
-
-  const candidateCodes = [...new Set([
-    rawCode,
-    normalizedCode,
-    rawCode.toLowerCase()
-  ].filter(Boolean))]
-
-  const directMatch = await prisma.promoCode.findFirst({
-    where: {
-      OR: candidateCodes.map(candidate => ({ code: candidate }))
-    }
-  })
-
-  if (directMatch) return directMatch
-
-  // Legacy safety: older promo codes could be saved with mixed case or stray spaces.
-  const allPromoCodes = await prisma.promoCode.findMany()
-  return allPromoCodes.find(promoCode => normalizePromoCodeValue(promoCode.code) === normalizedCode) || null
-}
-
-function logPromoCheck(reason, details = {}) {
-  console.log('[PROMO] validate', JSON.stringify({ reason, ...details }))
-}
-
-async function applyPromoCode(code, userId) {
-  const normalizedCode = normalizePromoCodeValue(code)
-  const promoCode = await findPromoCodeByCode(code)
-
-  if (!promoCode || !promoCode.isActive) {
-    logPromoCheck(!promoCode ? 'not_found' : 'inactive', {
-      requestedCode: normalizedCode,
-      userId: userId || null,
-      promoCodeId: promoCode?.id || null
-    })
-    return { error: 'Промокод не найден или неактивен' }
-  }
-
-  const recipientError = personalPromoError(promoCode, userId)
-  if (recipientError) return { error: recipientError }
-
-  if (await isOwnPartnerPromoCode(prisma, promoCode, userId)) {
-    logPromoCheck('own_partner_promo_rejected', { promoCodeId: promoCode.id, userId })
-    return { error: PROMO_UNAVAILABLE }
-  }
-
-  if (promoCode.partnerId && !await isActivePartner(prisma, promoCode.partnerId)) {
-    logPromoCheck('inactive_partner', { promoCodeId: promoCode.id, partnerId: promoCode.partnerId })
-    return { error: PROMO_UNAVAILABLE }
-  }
-
-  if (promoCode.startDate && new Date() < promoCode.startDate) {
-    logPromoCheck('not_started', { requestedCode: normalizedCode, promoCodeId: promoCode.id, startDate: promoCode.startDate })
-    return { error: 'Промокод ещё не активен' }
-  }
-
-  if (promoCode.endDate && new Date() > promoCode.endDate) {
-    logPromoCheck('expired', { requestedCode: normalizedCode, promoCodeId: promoCode.id, endDate: promoCode.endDate })
-    return { error: 'Срок действия промокода истёк' }
-  }
-
-  if (promoCode.usageType === 'single' && await hasUserUsedSinglePromo(prisma, promoCode.id, userId)) {
-    logPromoCheck('single_user_limit_reached', { requestedCode: normalizedCode, promoCodeId: promoCode.id, userId })
-    return { error: 'Вы уже использовали этот промокод' }
-  }
-
-  // maxActivations = 0 means unlimited activations for multi-use coupons
-  if (
-    promoCode.usageType === 'multi' &&
-    Number(promoCode.maxActivations) > 0 &&
-    promoCode.activationCount >= promoCode.maxActivations
-  ) {
-    logPromoCheck('multi_limit_reached', {
-      requestedCode: normalizedCode,
-      promoCodeId: promoCode.id,
-      activationCount: promoCode.activationCount,
-      maxActivations: promoCode.maxActivations
-    })
-    return { error: 'Промокод достиг лимита использований' }
-  }
-
-  if (promoCode.isFirstPurchase) {
-    const hasExistingOrders = await prisma.order.count({ where: { userId } }) > 0
-    if (hasExistingOrders) {
-      logPromoCheck('first_purchase_only_rejected', { requestedCode: normalizedCode, promoCodeId: promoCode.id, userId: userId || null })
-      return { error: 'Этот промокод только для первого заказа' }
-    }
-  }
-
-  logPromoCheck('accepted', {
-    requestedCode: normalizedCode,
-    storedCode: promoCode.code,
-    promoCodeId: promoCode.id,
-    userId: userId || null
-  })
-
-  if (promoCode.minOrderAmount) {
-    return { minOrderAmount: promoCode.minOrderAmount, code: promoCode }
-  }
-
-  return { promoCode }
 }
 
 function isCdekDeliveryType(deliveryType) {
@@ -434,7 +322,7 @@ router.post('/promo/validate', authenticate, async (req, res, next) => {
       return res.status(400).json({ error: 'Укажите промокод' })
     }
 
-    const promoResult = await applyPromoCode(code, req.user.id)
+    const promoResult = await checkOrderPromoCode(prisma, code, req.user.id)
     if (promoResult.error) {
       return res.status(400).json({ error: promoResult.error })
     }
@@ -715,7 +603,7 @@ router.post('/', authenticate, async (req, res, next) => {
     }
 
     if (promoCode) {
-      const promoResult = await applyPromoCode(promoCode, req.user.id)
+      const promoResult = await checkOrderPromoCode(prisma, promoCode, req.user.id)
 
       if (promoResult.error) {
         return res.status(400).json({ error: promoResult.error })

@@ -1905,6 +1905,7 @@
 
 <script setup>
 import { normalizeRussianPhone } from '../../../shared/phone.mjs'
+import { INTERNAL_COURIER_CITY, INTERNAL_COURIER_PRICE, INTERNAL_COURIER_MIN_ORDER_AMOUNT, SELF_PICKUP_CITY, SELF_PICKUP_ADDRESS, SELF_PICKUP_PRICE, SELF_PICKUP_AVAILABLE } from '../../../shared/checkoutDelivery.mjs'
 import { unambiguousCity } from '../utils/citySelection'
 import { ref, computed, nextTick, onMounted, onBeforeUnmount, onUnmounted, watch } from 'vue'
 import CheckoutGift from '../components/checkout/CheckoutGift.vue'
@@ -1976,17 +1977,10 @@ watch(() => cartProductIds.value.join(','), async () => {
 }, { immediate: true })
 const ENABLE_PVZ = true
 const ENABLE_CDEK = true
-const INTERNAL_COURIER_CITY = 'Москва'
 const INTERNAL_COURIER_CITY_CODE = '44'
-const INTERNAL_COURIER_PRICE = 690
-const INTERNAL_COURIER_MIN_ORDER_AMOUNT = 5000
-const SELF_PICKUP_CITY = 'Москва'
-const SELF_PICKUP_ADDRESS = 'г. Москва, ул. Маршала Рыбалко, 2, корп. 3, Коворкинг-М1'
 const SELF_PICKUP_MAP_QUERY = encodeURIComponent('Коворкинг-М1, Москва, улица Маршала Рыбалко, 2, корпус 3')
 const SELF_PICKUP_MAP_URL = `https://yandex.ru/map-widget/v1/?mode=search&text=${SELF_PICKUP_MAP_QUERY}&z=16`
 const SELF_PICKUP_YANDEX_URL = `https://yandex.ru/maps/?mode=search&text=${SELF_PICKUP_MAP_QUERY}`
-const SELF_PICKUP_PRICE = 0
-const SELF_PICKUP_AVAILABLE = true
 const CHECKOUT_REQUEST_KEY = 'peptidi_checkout_request_guard'
 const ATTRIBUTION_STORAGE_KEY = 'angel_wings_attribution'
 const ATTRIBUTION_KEYS = ['aw_m', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'direct_campaign_id', 'direct_group_id', 'direct_ad_id', 'direct_phrase_id', 'yclid']

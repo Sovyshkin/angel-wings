@@ -58,7 +58,7 @@
             <span class="ai-speaker">{{ message.role === 'user' ? 'Вы' : 'Angel Wings AI' }}</span>
             <p v-if="message.role === 'user'" class="ai-user-text">{{ message.text }}</p>
             <div v-else-if="message.text" class="ai-markdown" v-html="markdown.render(message.text)"></div>
-            <p v-if="message.status === 'RUNNING'" class="ai-processing"><i></i>{{ message.text ? 'Формируется ответ…' : 'Ищем в документации…' }}</p>
+            <p v-if="message.status === 'RUNNING'" class="ai-processing"><i></i>{{ message.text ? 'Формируется ответ…' : 'Проверяем источники…' }}</p>
             <p v-if="message.status === 'STOPPED' || message.status === 'ERROR'" class="ai-muted">{{ message.status === 'STOPPED' ? 'Генерация остановлена' : 'Генерация прервалась' }}</p>
             <div v-if="message.role === 'assistant' && message.status !== 'RUNNING'" class="ai-message-tools">
               <button v-if="message.text" type="button" class="ai-small" @click="copy(message)">{{ copied === message.id ? 'Скопировано' : 'Копировать' }}</button>
@@ -100,10 +100,12 @@
           <h3>Источники</h3>
           <ul v-if="displayedReply?.sources?.length" class="ai-sources">
             <li v-for="source in displayedReply.sources" :key="source.ref">
-              <button class="ai-source" type="button" @click="openSource(source.versionId)"><b>{{ '[' + source.ref + '] ' + source.title }}</b><span>{{ source.product }} · версия {{ source.version }} · фрагмент {{ source.fragment }}</span></button>
+              <a v-if="source.catalogProductId" class="ai-source" :href="'https://angel-wings.ru/product/' + source.catalogProductId" target="_blank" rel="noopener noreferrer"><b>{{ '[' + source.ref + '] ' + source.title }}</b><span>Каталог сайта</span></a>
+              <a v-else-if="storeSourceLinks[source.kind]" class="ai-source" :href="storeSourceLinks[source.kind]" target="_blank" rel="noopener noreferrer"><b>{{ '[' + source.ref + '] ' + source.title }}</b></a>
+              <button v-else class="ai-source" type="button" @click="openSource(source.versionId)"><b>{{ '[' + source.ref + '] ' + source.title }}</b><span>{{ source.product }} · версия {{ source.version }} · фрагмент {{ source.fragment }}</span></button>
             </li>
           </ul>
-          <p v-else class="ai-muted">Здесь появятся документы, на которые сослался помощник.</p>
+          <p v-else class="ai-muted">Здесь появятся источники ответа.</p>
         </div>
       </aside>
     </section>
@@ -122,6 +124,13 @@ import './angelWingsAi.css'
 
 const endpoint = '/api/admin/ai'
 const markdown = new MarkdownIt({ html: false, breaks: true })
+const storeSourceLinks = {
+  catalog: 'https://angel-wings.ru/catalog',
+  promotions: 'https://angel-wings.ru/cart',
+  quote: 'https://angel-wings.ru/cart',
+  support: 'https://angel-wings.ru/delivery-payment',
+  contact: 'https://angel-wings.ru/contact'
+}
 markdown.disable('image')
 markdown.validateLink = href => /^https?:\/\//i.test(href)
 const defaultLink = markdown.renderer.rules.link_open

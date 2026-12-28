@@ -10,6 +10,10 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import PDFDocument from 'pdfkit'
 import { effectiveAiSettings, getModel, providerAdapter, providerChoices } from '../ai/providers.js'
+import { findPromotionSource } from '../ai/catalog.js'
+import { saveRule } from '../services/orderPromotions.js'
+import { shoppingSources } from '../ai/shopping.js'
+import { findCatalogSources } from '../ai/catalog.js'
 
 const vector = [1, ...Array(255).fill(0)]
 
@@ -55,7 +59,13 @@ test('closed assistant: permissions, document review, streaming, history and bud
   const makeUser = (role, n) => db.user.create({ data: { name: role, email: `ai${n}@example.test`, password: 'unused', role } })
   const staffRole = await db.adminRole.create({ data: { code: 'STAFF_' + 'A'.repeat(32), name: 'AI Tester', permissions: '["AI"]' } })
   const [admin, observer, staff] = await Promise.all([makeUser('ADMIN', 1), makeUser('OBSERVER', 2), makeUser(staffRole.code, 3)])
-  const product = await db.product.create({ data: { title: 'Синтетический образец', slug: 'fixture-only', description: 'test fixture', price: 100 } })
+  const product = await db.product.create({ data: { title: 'Синтетический образец', slug: 'fixture-only', description: 'test fixture', price: 100, stock: 5, weight: 150 } })
+  await db.product.create({ data: {
+    title: 'Скрытый образец', slug: 'hidden-fixture', description: 'private catalog fixture', price: 200, active: false
+  } })
+  const costly = await db.product.create({ data: {
+    title: 'Образец вне бюджета', slug: 'costly-fixture', description: 'costly catalog fixture', price: 500, stock: 5
+  } })
   const realFetch = globalThis.fetch
   const send = async (path, method = 'GET', body, user = admin, adminPanel = true, signal) => {
     const token = user && jwt.sign({ userId: user.id, purpose: 'session', adminPanel }, process.env.JWT_SECRET)
@@ -82,11 +92,25 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.equal((await send('/documents', 'GET', undefined, observer)).status, 403)
   assert.equal((await send('/config', 'GET', undefined, staff)).status, 200)
   assert.equal((await (await send('/config')).json()).providers[0].configured, false)
+  const ownOrder = await db.order.create({ data: {
+    userId: admin.id, total: 100, status: 'SHIPPED', paymentStatus: 'PAID',
+    customerName: 'Private fixture', customerEmail: 'private@example.test', customerPhone: '+70000000000'
+  } })
+  await db.userPointTransaction.create({ data: {
+    userId: admin.id, orderId: ownOrder.id, type: 'ORDER_CASHBACK', amount: 10, balanceAfter: 10
+  } })
+  const ordinal = await findCatalogSources(db, 'А второй вариант есть в наличии?', '', [costly.id, product.id])
+  assert.deepEqual(ordinal.map(source => source.catalogProductId), [product.id])
+  const cheaper = await findCatalogSources(db, 'Есть похожее, но дешевле?', '', [costly.id])
+  assert.ok(cheaper.some(source => source.catalogProductId === product.id))
 
   const chat = await (await send('/conversations', 'POST')).json()
   const generation = `/conversations/${chat.id}/generate`
   assert.equal((await send(generation, 'POST', { text: 'Что известно об образце?' })).status, 503)
   assert.equal((await send(`/conversations/${chat.id}`, 'GET', undefined, staff)).status, 404)
+  const catalogChat = await (await send('/conversations', 'POST')).json()
+  const catalogGeneration = `/conversations/${catalogChat.id}/generate`
+  assert.equal((await send(catalogGeneration, 'POST', { text: 'Какие товары есть в каталоге?' })).status, 503)
 
   // A synthetic upstream transport is only installed for this test process.
   process.env.OPENAI_API_KEY = 'test-fixture-only'
@@ -114,17 +138,50 @@ test('closed assistant: permissions, document review, streaming, history and bud
         }
       }))
     }
+    const requestContext = body.messages.at(-1).content.split('\n')[1]
+    const { sources } = JSON.parse(requestContext)
+    const content = sources.length
+      ? 'Подходящие варианты есть в источниках ' + sources.map(source => `[${source.ref}]`).join(' ') + '.'
+      : 'Пока нет достаточной информации. Какой товар вас интересует?'
     const frames = [
-      { choices: [{ delta: { content: 'Материал образца — стекло [1].' } }] },
+      { choices: [{ delta: { content } }] },
       { choices: [], usage: { prompt_tokens: 50, completion_tokens: 10 } }
     ]
     return new Response(frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('') + 'data: [DONE]\n\n')
   })
 
   assert.equal((await (await send('/check', 'POST', { provider: 'openai', model: 'gpt-5.4-mini' })).json()).state, 'connected')
+  const personalChat = await (await send('/conversations', 'POST')).json()
+  const personalGeneration = `/conversations/${personalChat.id}/generate`
+  const ownQuestion = { text: `Где заказ №${ownOrder.id} и сколько баллов?` }
+  assert.equal((await send(personalGeneration, 'POST', ownQuestion, admin, false)).status, 403)
+  assert.match(await (await send(personalGeneration, 'POST', ownQuestion)).text(), /отправлен.*начислено баллов: 10/)
+  const staffChat = await (await send('/conversations', 'POST', undefined, staff)).json()
+  const denied = await send(`/conversations/${staffChat.id}/generate`, 'POST', ownQuestion, staff)
+  assert.match(await denied.text(), /не найден/)
+  assert.equal(await db.aiUsage.count(), 0)
   const unknown = await (await send(generation, 'POST', { text: 'Пробный вопрос' })).text()
   assert.match(unknown, /нет достаточной информации/)
-  assert.equal(prompts.length, 0)
+  assert.equal(prompts.length, 1)
+  const overviewFrames = (await (await send(catalogGeneration, 'POST', { text: 'Какие товары есть в каталоге?' })).text())
+    .trim().split('\n').map(line => JSON.parse(line))
+  assert.ok(overviewFrames.at(-1).message.sources.some(source => source.catalogProductId === product.id))
+  assert.match(JSON.stringify(prompts.at(-1)), /Синтетический образец/)
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /Скрытый образец/)
+  assert.ok(overviewFrames.at(-1).message.costMicros > 0)
+  const refreshed = await send(catalogGeneration, 'POST', { regenerate: true })
+  assert.equal(refreshed.status, 200)
+  await refreshed.text()
+  const detailFrames = (await (await send(catalogGeneration, 'POST', { text: 'Расскажи про Синтетический' })).text())
+    .trim().split('\n').map(line => JSON.parse(line))
+  assert.equal(detailFrames.at(-1).message.sources[0].catalogProductId, product.id)
+  assert.match(JSON.stringify(prompts.at(-1)), /test fixture/)
+  assert.match(JSON.stringify(prompts.at(-1)), /basePriceRub/)
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /private catalog fixture|costPrice/)
+  const followup = await (await send(catalogGeneration, 'POST', { text: 'А сколько стоит?' })).text()
+  assert.match(followup, /catalogProductId/)
+  const hidden = await (await send(catalogGeneration, 'POST', { text: 'Расскажи про Скрытый образец' })).text()
+  assert.match(hidden, /нет достаточной информации/)
   assert.equal((await upload(Buffer.from('invalid'), 'invalid.pdf')).status, 400)
   const uploaded = await upload(await docx('Материал синтетического образца — стекло.'), 'Тестовый протокол.docx')
   assert.equal(uploaded.status, 201, await uploaded.clone().text())
@@ -223,6 +280,11 @@ test('closed assistant: permissions, document review, streaming, history and bud
   process.env.AW_AI_UPSTREAM = 'tokengate'
   process.env.TOKENGATE_API_KEY = 'synthetic-tokengate-key'
   tokenGateMode = true
+  const now = Date.now()
+  const offer = { name: 'Открытая тестовая акция', kind: 'percent', value: 7, enabled: true, stackable: true, minAmount: 50 }
+  await saveRule(db, { ...offer, startsAt: new Date(now - 60000).toISOString(), endsAt: new Date(now + 600000).toISOString() })
+  await saveRule(db, { ...offer, name: 'Просроченная тестовая акция', startsAt: new Date(now - 120000).toISOString(), endsAt: new Date(now - 60000).toISOString() })
+  await db.promoCode.create({ data: { code: 'PRIVATE-FIXTURE-CODE', discountValue: 5, recipientUserId: admin.id } })
   const localDraft = await (await upload(await docx('Материал синтетического образца — стекло. Хранение в сухом месте.'), 'Протокол.docx', document.id)).json()
   await db.aiVersion.update({ where: { id: localDraft.id }, data: { status: 'INDEX_FAILED', error: 'HTTP 404' } })
   const before = await db.aiUsage.count()
@@ -236,9 +298,46 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.equal(localReply.status, 'COMPLETE')
   assert.equal(localReply.sources[0].versionId, localDraft.id)
   assert.equal(await db.aiUsage.count(), before + 1)
+  const purchase = await (await send(tokenGateGeneration, 'POST', { text: 'Помоги выбрать товар до 150 рублей. Есть акции?' })).text()
+  assert.match(purchase, /catalogProductId/)
+  assert.match(purchase, /"kind":"promotions"/)
+  const purchasePrompt = JSON.stringify(prompts.at(-1))
+  assert.match(purchasePrompt, /Открытая тестовая акция/)
+  assert.match(purchasePrompt, /budgetRub/)
+  assert.doesNotMatch(purchasePrompt, /Просроченная тестовая акция|PRIVATE-FIXTURE-CODE|Скрытый образец|Образец вне бюджета/)
   const unrelated = await (await send(tokenGateGeneration, 'POST', { text: 'Что известно о марсоходе?' })).text()
   assert.match(unrelated, /нет достаточной информации/)
-  assert.equal(await db.aiUsage.count(), before + 1)
+  assert.equal(await db.aiUsage.count(), before + 3)
+  await db.promoCode.create({ data: {
+    code: 'SHOPPER-ONLY', discountValue: 10, usageType: 'multi', maxActivations: 0, recipientUserId: admin.id
+  } })
+  const quoted = await shoppingSources(db, admin, 'Сколько будет с доставкой?', {
+    city: 'Казань', promoCode: 'SHOPPER-ONLY',
+    basket: [{ productId: product.id, quantity: 1, dosage: '' }]
+  }, {
+    findCity: async () => [{ code: 72, city: 'Казань', country_code: 'RU' }],
+    calculateDeliveryWithDestinationTariff: async ({ to_code, weight, tariff_code }) => {
+      assert.deepEqual({ to_code, weight, tariff_code }, { to_code: 72, weight: 150, tariff_code: 136 })
+      return { total_sum: 200, period_min: 2, period_max: 4 }
+    }
+  })
+  const quote = JSON.parse(quoted.find(item => item.kind === 'quote').text)
+  assert.equal(quote.promoDiscountRub, 10)
+  assert.equal(quote.checkoutDiscountRub, 6.3)
+  assert.equal(quote.goodsTotalRub, 83.7)
+  assert.equal(quote.delivery.estimatedDeliveryRub, 200.63)
+  assert.equal((await db.promoCode.findUnique({ where: { code: 'SHOPPER-ONLY' } })).activationCount, 0)
+  const followupAfterOrder = await send(personalGeneration, 'POST', {
+    text: 'Какой товар выбрать до 150 ₽ с промокодом SHOPPER-ONLY?',
+    shopping: { basket: [{ productId: product.id, quantity: 1, dosage: '' }] }
+  })
+  assert.equal(followupAfterOrder.status, 200)
+  assert.match(await followupAfterOrder.text(), /catalogProductId/)
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /Private fixture|Где заказ №|SHOPPER-ONLY/)
+  const cashbackActive = await findPromotionSource(db, 'Какие акции?', false, new Date('2026-12-31T23:59:59+03:00'))
+  assert.equal(JSON.parse(cashbackActive.text).cashback.percent, 10)
+  const cashbackExpired = await findPromotionSource(db, 'Какие акции?', false, new Date('2027-01-01T00:00:00+03:00'))
+  assert.equal(JSON.parse(cashbackExpired.text).cashback, null)
   delete process.env.AW_AI_UPSTREAM
   delete process.env.TOKENGATE_API_KEY
 
