@@ -22,7 +22,7 @@ function rate(name, fallback) {
 }
 
 export const embedRate = () => rate('AW_AI_EMBED_INPUT_USD', 0.02)
-export const models = [
+const openAiModels = [
   {
     id: 'gpt-5.4-mini',
     get inputRate() { return rate('AW_AI_MINI_INPUT_USD', 0.75) },
@@ -34,14 +34,60 @@ export const models = [
     get outputRate() { return rate('AW_AI_FULL_OUTPUT_USD', 15) }
   }
 ]
-export const providerChoices = [
-  { id: 'openai', label: 'OpenAI', models },
-  { id: 'yandex', label: 'Yandex AI Studio', models: [] },
-  { id: 'gigachat', label: 'GigaChat', models: [] }
-]
+
+const upstreams = {
+  openai: {
+    endpoint: 'https://api.openai.com/v1',
+    keyVariable: 'OPENAI_API_KEY',
+    label: 'OpenAI',
+    models: openAiModels
+  },
+  tokengate: {
+    endpoint: 'https://tokengateai.ru/v1',
+    keyVariable: 'TOKENGATE_API_KEY',
+    label: 'TokenGate',
+    listModels: true,
+    models: [
+      {
+        id: 'gpt-5.6-luna',
+        get inputRate() { return rate('AW_AI_MINI_INPUT_USD', 0.40) },
+        get outputRate() { return rate('AW_AI_MINI_OUTPUT_USD', 3.20) }
+      },
+      {
+        id: 'gpt-6.1-terra',
+        get inputRate() { return rate('AW_AI_FULL_INPUT_USD', 1) },
+        get outputRate() { return rate('AW_AI_FULL_OUTPUT_USD', 5) }
+      }
+    ]
+  }
+}
+
+export function upstreamId() {
+  return process.env.AW_AI_UPSTREAM?.trim() || 'openai'
+}
+
+function activeUpstream() {
+  const name = upstreamId()
+  return Object.hasOwn(upstreams, name) ? upstreams[name] : null
+}
+
+export function providerChoices() {
+  const upstream = activeUpstream()
+  return [
+    { id: 'openai', label: upstream?.label || 'OpenAI', models: upstream?.models || [] },
+    { id: 'yandex', label: 'Yandex AI Studio', models: [] },
+    { id: 'gigachat', label: 'GigaChat', models: [] }
+  ]
+}
 
 export function getModel(provider, model) {
-  return providerChoices.find(item => item.id === provider)?.models.find(item => item.id === model)
+  return providerChoices().find(item => item.id === provider)?.models.find(item => item.id === model)
+}
+
+export function effectiveAiSettings(settings) {
+  const defaults = { audience: 'customer', prompt: '' }
+  const model = getModel(settings?.provider, settings?.model) || activeUpstream()?.models[0]
+  return { ...defaults, ...settings, provider: 'openai', model: model?.id || '' }
 }
 
 export function aiError(status, message) {
@@ -81,6 +127,10 @@ async function request(url, secret, body, signal, timeout = 60_000) {
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeout)]) : AbortSignal.timeout(timeout)
     })
     if (!response.ok) {
+      if (response.status === 503 && response.headers.get('X-AW-AI-Status') === 'UPSTREAM_MISMATCH') {
+        await response.body?.cancel()
+        throw aiError(503, 'На основном API и AI-воркере выбраны разные поставщики')
+      }
       if (response.status === 503 && response.headers.get('X-AW-AI-Status') === 'UNCONFIGURED') {
         await response.body?.cancel()
         throw aiError(503, 'На AI-сервисе отсутствует ключ API')
@@ -91,8 +141,9 @@ async function request(url, secret, body, signal, timeout = 60_000) {
         const providerError = payload?.error
         const providerCode = [forwardedCode, providerError?.code, providerError?.type]
           .find(code => rateLimitMessages.has(code))
+        const message = rateLimitMessages.get(providerCode) || 'Достигнут лимит запросов или средств у поставщика'
         throw Object.assign(
-          aiError(429, rateLimitMessages.get(providerCode) || 'Достигнут лимит запросов или средств у поставщика'),
+          aiError(429, message.replace('OpenAI', activeUpstream()?.label || 'OpenAI')),
           { providerCode }
         )
       }
@@ -117,16 +168,26 @@ function providerCost({ prompt_tokens, completion_tokens = 0 }, model) {
   }
 }
 
-export function openAiAdapter(key) {
-  const endpoint = 'https://api.openai.com/v1'
+function openAiCompatibleAdapter(key, { endpoint, listModels }) {
   return {
     async check(model) {
+      if (listModels) {
+        const response = await request(`${endpoint}/models`, key, undefined, undefined, 8000)
+        const { data } = await response.json()
+        if (!Array.isArray(data) || !data.some(item => item?.id === model)) {
+          throw aiError(502, 'Выбранная модель недоступна для ключа TokenGate')
+        }
+        return
+      }
       await (await request(`${endpoint}/models/${encodeURIComponent(model)}`, key, undefined, undefined, 8000)).body?.cancel()
     },
     async embed(input, signal) {
       const result = await (await request(`${endpoint}/embeddings`, key, {
         model: embeddingModel, input, dimensions: 256, encoding_format: 'float'
       }, signal)).json()
+      if (result.model && result.model !== embeddingModel) {
+        throw aiError(502, 'Поставщик вернул другую модель эмбеддингов')
+      }
       return {
         vectors: result.data.sort((a, b) => a.index - b.index).map(item => item.embedding),
         usage: providerCost(result.usage, { inputRate: embedRate(), outputRate: 0 })
@@ -153,25 +214,30 @@ export function openAiAdapter(key) {
   }
 }
 
-const localAdapters = { openai: () => process.env.OPENAI_API_KEY?.trim() ? openAiAdapter(process.env.OPENAI_API_KEY.trim()) : null }
+function localAdapter(upstream) {
+  const key = process.env[upstream.keyVariable]?.trim()
+  return key ? openAiCompatibleAdapter(key, upstream) : null
+}
 
 export function providerAdapter(id, { localOnly = false } = {}) {
-  if (!Object.hasOwn(localAdapters, id)) return null
-  if (localOnly) return localAdapters[id]()
+  const upstream = activeUpstream()
+  if (id !== 'openai' || !upstream) return null
+  if (localOnly) return localAdapter(upstream)
 
   const base = process.env.AW_AI_SERVICE_URL?.trim().replace(/\/+$/, '')
-  if (!base) return process.env.AW_AI_REQUIRE_WORKER === 'true' ? null : localAdapters[id]()
+  if (!base) return process.env.AW_AI_REQUIRE_WORKER === 'true' ? null : localAdapter(upstream)
   const secret = process.env.AW_AI_SERVICE_TOKEN?.trim()
   if (!secret || secret.length < 32) return null
+  const provider = upstreamId()
   return {
     async check(model) {
-      await (await request(`${base}/check`, secret, { provider: id, model }, undefined, 8000)).body?.cancel()
+      await (await request(`${base}/check`, secret, { provider, model }, undefined, 8000)).body?.cancel()
     },
     async embed(input, signal) {
-      return (await request(`${base}/embed`, secret, { provider: id, input }, signal)).json()
+      return (await request(`${base}/embed`, secret, { provider, input }, signal)).json()
     },
     async *stream(model, messages, signal) {
-      const response = await request(`${base}/chat`, secret, { provider: id, model: model.id, messages }, signal)
+      const response = await request(`${base}/chat`, secret, { provider, model: model.id, messages }, signal)
       let done = false
       for await (const line of readLines(response.body)) {
         const frame = JSON.parse(line)

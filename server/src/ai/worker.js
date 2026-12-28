@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import express from 'express'
 import { once } from 'node:events'
-import { getModel, providerAdapter, providerErrorHeader, sameSecret } from './providers.js'
+import { getModel, providerAdapter, providerErrorHeader, sameSecret, upstreamId } from './providers.js'
 
 const secret = process.env.AW_AI_SERVICE_TOKEN?.trim()
 if (!secret || secret.length < 32) throw new Error('AW_AI_SERVICE_TOKEN must contain at least 32 characters')
@@ -17,9 +17,10 @@ app.post(['/check', '/embed', '/chat'], async (req, res) => {
   const controller = new AbortController()
   res.once('close', () => controller.abort())
   const { provider, model, input, messages } = req.body || {}
-  const adapter = providerAdapter(provider, { localOnly: true })
+  if (provider !== upstreamId()) return res.set('X-AW-AI-Status', 'UPSTREAM_MISMATCH').sendStatus(503)
+  const adapter = providerAdapter('openai', { localOnly: true })
   if (!adapter) return res.set('X-AW-AI-Status', 'UNCONFIGURED').sendStatus(503)
-  const selected = getModel(provider, model)
+  const selected = getModel('openai', model)
   try {
     if (req.path === '/embed') {
       if (!Array.isArray(input) || !input.length || input.length > 120 ||

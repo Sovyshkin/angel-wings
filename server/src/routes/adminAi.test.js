@@ -9,7 +9,7 @@ import { Document, Packer, Paragraph } from 'docx'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 import PDFDocument from 'pdfkit'
-import { getModel, providerAdapter } from '../ai/providers.js'
+import { effectiveAiSettings, getModel, providerAdapter, providerChoices } from '../ai/providers.js'
 
 const vector = [1, ...Array(255).fill(0)]
 
@@ -33,6 +33,7 @@ test('closed assistant: permissions, document review, streaming, history and bud
   process.env.AW_AI_DAILY_USD = '2'
   process.env.AW_AI_CALLS_PER_MINUTE = '50'
   delete process.env.OPENAI_API_KEY
+  delete process.env.AW_AI_UPSTREAM
   delete process.env.AW_AI_SERVICE_URL
   delete process.env.AW_AI_REQUIRE_WORKER
 
@@ -225,6 +226,7 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
     AW_AI_SERVICE_URL: 'https://worker.example.test/ai/',
     AW_AI_SERVICE_TOKEN: 'synthetic-shared-worker-token-123456',
     AW_AI_REQUIRE_WORKER: 'true',
+    AW_AI_UPSTREAM: 'openai',
     OPENAI_API_KEY: 'synthetic-key-for-this-test'
   }
   const original = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
@@ -244,9 +246,11 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
   const paths = []
   let unreachable = false
   let workerLimit
+  let expectedProvider = 'openai'
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.ok(url.startsWith('https://worker.example.test/ai/'), url)
     assert.equal(options.headers.Authorization, 'Bearer ' + env.AW_AI_SERVICE_TOKEN)
+    assert.equal(JSON.parse(options.body).provider, expectedProvider)
     const path = new URL(url).pathname
     paths.push(path)
     if (unreachable) throw new Error('test connection refused')
@@ -276,4 +280,72 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
   unreachable = true
   await assert.rejects(adapter.check(model.id), { status: 502 })
   assert.deepEqual(paths, ['/ai/check', '/ai/embed', '/ai/chat', '/ai/embed', '/ai/embed', '/ai/check'])
+
+  process.env.AW_AI_UPSTREAM = expectedProvider = 'tokengate'
+  unreachable = false
+  workerLimit = null
+  await providerAdapter('openai').check('gpt-5.6-luna')
+  assert.deepEqual((await providerAdapter('openai').embed(['test'])).vectors, [vector])
+})
+
+test('TokenGate routes all upstream operations to its own host and key', async t => {
+  const env = {
+    AW_AI_UPSTREAM: 'tokengate',
+    TOKENGATE_API_KEY: 'synthetic-tokengate-key',
+    OPENAI_API_KEY: 'synthetic-openai-key'
+  }
+  const original = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]))
+  t.after(() => {
+    for (const [key, value] of Object.entries(original)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+
+  process.env.AW_AI_UPSTREAM = env.AW_AI_UPSTREAM
+  process.env.OPENAI_API_KEY = env.OPENAI_API_KEY
+  delete process.env.TOKENGATE_API_KEY
+  assert.equal(providerAdapter('openai', { localOnly: true }), null)
+  process.env.TOKENGATE_API_KEY = env.TOKENGATE_API_KEY
+
+  assert.equal(providerChoices()[0].label, 'TokenGate')
+  const settings = effectiveAiSettings({ provider: 'openai', model: 'gpt-5.4-mini', prompt: 'Сохрани этот стиль' })
+  assert.equal(settings.model, 'gpt-5.6-luna')
+  assert.equal(settings.prompt, 'Сохрани этот стиль')
+  assert.equal(effectiveAiSettings({ ...settings, model: 'gpt-6.1-terra' }).model, 'gpt-6.1-terra')
+
+  const paths = []
+  let embedModel = 'text-embedding-3-small'
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.ok(url.startsWith('https://tokengateai.ru/v1/'))
+    assert.equal(options.headers.Authorization, 'Bearer ' + env.TOKENGATE_API_KEY)
+    assert.equal(options.redirect, 'error')
+    const path = new URL(url).pathname
+    paths.push(path)
+    if (path === '/v1/models') return Response.json({ data: [{ id: 'gpt-5.6-luna' }] })
+    const body = JSON.parse(options.body)
+    if (path === '/v1/embeddings') {
+      assert.equal(body.model, 'text-embedding-3-small')
+      assert.equal(body.dimensions, 256)
+      return Response.json({
+        model: embedModel, data: [{ index: 0, embedding: vector }], usage: { prompt_tokens: 4 }
+      })
+    }
+    assert.equal(body.model, 'gpt-5.6-luna')
+    assert.equal(body.stream, true)
+    return new Response('data: {"choices":[{"delta":{"content":"Ответ"}}]}\n\ndata: [DONE]\n\n')
+  })
+
+  const adapter = providerAdapter('openai', { localOnly: true })
+  await adapter.check(settings.model)
+  assert.deepEqual((await adapter.embed(['test'])).vectors, [vector])
+  const frames = []
+  for await (const frame of adapter.stream(getModel(settings.provider, settings.model), [{ role: 'user', content: 'test' }])) {
+    frames.push(frame)
+  }
+  assert.deepEqual(frames, [{ text: 'Ответ' }])
+  assert.deepEqual(paths, ['/v1/models', '/v1/embeddings', '/v1/chat/completions'])
+  await assert.rejects(adapter.check('gpt-6.1-terra'), { status: 502 })
+  embedModel = 'unexpected-model'
+  await assert.rejects(adapter.embed(['test']), { status: 502 })
 })

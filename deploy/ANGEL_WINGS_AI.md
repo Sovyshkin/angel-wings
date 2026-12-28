@@ -68,6 +68,13 @@ ssh -NT -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
 
 Для этого туннеля на основном API укажите `AW_AI_SERVICE_URL=http://127.0.0.1:13105`. Пробный туннель работает, пока открыт SSH-процесс. Для постоянной работы запустите его как системный сервис с автоматическим переподключением и SSH-ключом отдельного пользователя. Порты 13105 и 3105 остаются на loopback. Нужен поддерживаемый доступ к OpenAI. Само расположение воркера в Германии не отменяет региональные требования поставщика. [Поддерживаемые регионы OpenAI](https://help.openai.com/en/articles/7947663-chatgpt-and-openai-api-supported-countries-and-territories)
 
+### Переключение на TokenGate
+
+1. На немецком воркере задайте `AW_AI_UPSTREAM=tokengate` и `TOKENGATE_API_KEY` в `server/.env`. Воркер использует HTTPS-адрес `https://tokengateai.ru/v1`.
+2. На основном API задайте `AW_AI_UPSTREAM=tokengate` и оставьте `AW_AI_REQUIRE_WORKER=true` с адресом туннеля и токеном воркера.
+3. Перезапустите оба процесса. Админка получит новые модели от API. Если сохранённая модель недоступна, помощник выберет `gpt-5.6-luna`. Вторая модель — `gpt-6.1-terra`. Если тарифы переопределены в окружении, сверяйте их с тарифами TokenGate на обоих серверах.
+4. Нажмите «Проверить», чтобы сверить наличие выбранной модели в каталоге ключа. Для публикации и поиска по документам ключу нужен доступ к `/embeddings` с `text-embedding-3-small` и 256 измерениями. Проверка каталога не проверяет векторизацию. [Документация и каталог TokenGate](https://tokengateai.ru/)
+
 ## Карта изменений
 
 - Новые файлы админки: `admin/src/views/AngelWingsAi.vue`, `admin/src/views/angelWingsAi.css`, `admin/src/components/ai/AiKnowledge.vue`. Изменены `admin/src/router/index.js`, `admin/src/views/Dashboard.vue` и `admin/src/store/auth.js`. Markdown обрабатывает `markdown-it` без вставки HTML и внешних изображений.

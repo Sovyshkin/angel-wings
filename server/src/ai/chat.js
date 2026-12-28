@@ -1,5 +1,5 @@
 import { once } from 'node:events'
-import { aiError, embedRate, embeddingModel, embeddingsProvider, getModel, models, outputLimit, providerAdapter } from './providers.js'
+import { aiError, effectiveAiSettings, embedRate, embeddingModel, embeddingsProvider, getModel, outputLimit, providerAdapter } from './providers.js'
 import { publishedChunks, redactContactDetails, searchKnowledge, validateVectors } from './knowledge.js'
 import { estimateTokens, finalizeUsage, reserveUsage } from './usage.js'
 
@@ -83,9 +83,7 @@ export async function generateReply(db, req, res) {
   const regenerate = req.body?.regenerate === true
   const question = typeof req.body?.text === 'string' ? redactContactDetails(req.body.text.trim()) : ''
   if (!regenerate && (!question || question.length > 2000)) throw aiError(400, 'Введите сообщение до 2000 символов')
-  const settings = await db.aiSettings.findUnique({ where: { userId: ownerId } }) || {
-    provider: 'openai', model: models[0].id, audience: 'customer', prompt: ''
-  }
+  const settings = effectiveAiSettings(await db.aiSettings.findUnique({ where: { userId: ownerId } }))
   const model = getModel(settings.provider, settings.model)
   const adapter = providerAdapter(settings.provider)
   if (!adapter || !model) throw aiError(503, 'Настройте подключение к API и выберите доступную модель')

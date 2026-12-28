@@ -3,13 +3,12 @@ import { Router } from 'express'
 import { authenticate } from '../middleware/auth.js'
 import { generateReply, messageResult } from '../ai/chat.js'
 import { documentsRoutes } from '../ai/documents.js'
-import { aiError, getModel, models, providerAdapter, providerChoices } from '../ai/providers.js'
+import { aiError, effectiveAiSettings, getModel, providerAdapter, providerChoices } from '../ai/providers.js'
 import { redactContactDetails } from '../ai/knowledge.js'
 
 const db = new PrismaClient()
 const router = Router()
 const checks = new Map()
-const settingsDefaults = { provider: 'openai', model: models[0].id, audience: 'customer', prompt: '' }
 
 router.use(authenticate, (req, res, next) => {
   if (req.auth?.adminPanel !== true || req.user.role === 'OBSERVER' ||
@@ -35,10 +34,10 @@ const route = handler => async (req, res) => {
 }
 
 router.get('/config', route(async (req, res) => {
-  const settings = await db.aiSettings.findUnique({ where: { userId: req.user.id } }) || settingsDefaults
+  const settings = effectiveAiSettings(await db.aiSettings.findUnique({ where: { userId: req.user.id } }))
   res.json({
     settings,
-    providers: providerChoices.map(provider => ({
+    providers: providerChoices().map(provider => ({
       ...provider, configured: Boolean(providerAdapter(provider.id)), implemented: provider.models.length > 0
     })),
     status: checks.get(`${settings.provider}:${settings.model}`)?.result ?? null
