@@ -8,11 +8,17 @@ const { values } = parseArgs({
   options: {
     apply: { type: 'boolean' },
     publish: { type: 'boolean' },
+    batch: { type: 'string', default: 'reference-2026-12' },
     'actor-id': { type: 'string' }
   }
 })
-const batch = new URL('../knowledge/reference-2026-12/', import.meta.url)
-const documentPrefix = 'reference-2026-12'
+const allowedBatches = ['reference-2026-12', 'reference-addendum-2026-12']
+const documentPrefix = values.batch
+if (!allowedBatches.includes(documentPrefix)) {
+  console.error(`Неизвестный пакет. Доступны: ${allowedBatches.join(', ')}`)
+  process.exit(1)
+}
+const batch = new URL(`../knowledge/${documentPrefix}/`, import.meta.url)
 const db = new PrismaClient()
 
 async function validateCatalog(client, manifest) {
