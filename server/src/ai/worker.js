@@ -44,7 +44,7 @@ app.post(['/check', '/embed', '/chat'], async (req, res) => {
     if (res.destroyed) return
     console.warn('[AI_WORKER]', req.path, error.status || 502, error.providerCode || '')
     if (res.headersSent) return res.end('{"error":true}\n')
-    if (error.status === 429 && error.providerCode) res.set(providerErrorHeader, error.providerCode)
+    if (error.providerCode) res.set(providerErrorHeader, error.providerCode)
     res.sendStatus(error.status || 502)
   }
 })

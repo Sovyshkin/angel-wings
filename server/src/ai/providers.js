@@ -1,9 +1,17 @@
 import { timingSafeEqual } from 'node:crypto'
 
 export const embeddingModel = 'text-embedding-3-small'
+const embeddingDimensions = 256
 export const embeddingsProvider = 'openai'
 export const outputLimit = 1600
 export const providerErrorHeader = 'X-AW-AI-Error-Code'
+const upstreamErrors = new Map([
+  ['UPSTREAM_UNREACHABLE', 'Не удалось подключиться к поставщику ИИ или дождаться ответа'],
+  ['EMBED_INVALID_RESPONSE', 'Поставщик ИИ вернул ответ без корректных эмбеддингов'],
+  ['EMBED_WRONG_MODEL', 'Поставщик ИИ вернул другую модель эмбеддингов'],
+  ['EMBED_WRONG_DIMENSIONS', 'Поставщик ИИ должен вернуть эмбеддинги из 256 измерений'],
+  ['MODEL_UNAVAILABLE', 'Выбранная модель недоступна для ключа TokenGate']
+])
 const rateLimitMessages = new Map([
   ['credit_balance_exhausted', 'У OpenAI закончились средства на балансе API'],
   ['insufficient_quota', 'Исчерпана квота OpenAI API. Проверьте баланс и лимиты'],
@@ -117,7 +125,21 @@ export async function* readLines(stream) {
   if (buffer.trim()) yield buffer.trim()
 }
 
-async function request(url, secret, body, signal, timeout = 60_000) {
+function upstreamFailure(code, path) {
+  const status = /^UPSTREAM_HTTP_([45][0-9]{2})$/.exec(code)?.[1]
+  const label = activeUpstream()?.label || 'Поставщик ИИ'
+  let message = upstreamErrors.get(code)
+  if (status) {
+    message = `${label} вернул HTTP ${status}`
+    if (path.endsWith('/embed') || path.endsWith('/embeddings')) {
+      message += ` при запросе эмбеддингов (${embeddingModel})`
+    }
+    if (status === '401' || status === '403') message += '. Проверьте ключ и доступ к модели'
+  }
+  return message ? Object.assign(aiError(502, message), { providerCode: code }) : null
+}
+
+async function request(url, secret, body, signal, { timeout = 60_000, worker = false } = {}) {
   try {
     const response = await fetch(url, {
       method: body === undefined ? 'GET' : 'POST',
@@ -136,7 +158,7 @@ async function request(url, secret, body, signal, timeout = 60_000) {
         throw aiError(503, 'На AI-сервисе отсутствует ключ API')
       }
       if (response.status === 429) {
-        const forwardedCode = response.headers.get(providerErrorHeader)
+        const forwardedCode = worker ? response.headers.get(providerErrorHeader) : null
         const payload = await response.json().catch(() => null)
         const providerError = payload?.error
         const providerCode = [forwardedCode, providerError?.code, providerError?.type]
@@ -148,13 +170,20 @@ async function request(url, secret, body, signal, timeout = 60_000) {
         )
       }
       await response.body?.cancel()
-      if (response.status === 401 || response.status === 403) throw aiError(502, 'API отклонил ключ или доступ к модели')
+      if (worker) {
+        const code = response.headers.get(providerErrorHeader)
+        throw (response.status === 502 && upstreamFailure(code, url)) ||
+          aiError(502, `AI-воркер вернул HTTP ${response.status}`)
+      }
+      const failure = upstreamFailure(`UPSTREAM_HTTP_${response.status}`, url)
+      if (failure) throw failure
       throw aiError(502, `Поставщик ИИ вернул ошибку HTTP ${response.status}`)
     }
     return response
   } catch (error) {
     if (signal?.aborted || error.status) throw error
-    throw aiError(502, 'Нет связи с AI API или истекло время ожидания')
+    if (worker) throw aiError(502, 'Нет связи с AI-воркером или истекло время ожидания')
+    throw upstreamFailure('UPSTREAM_UNREACHABLE', url)
   }
 }
 
@@ -172,26 +201,36 @@ function openAiCompatibleAdapter(key, { endpoint, listModels }) {
   return {
     async check(model) {
       if (listModels) {
-        const response = await request(`${endpoint}/models`, key, undefined, undefined, 8000)
+        const response = await request(`${endpoint}/models`, key, undefined, undefined, { timeout: 8000 })
         const { data } = await response.json()
         if (!Array.isArray(data) || !data.some(item => item?.id === model)) {
-          throw aiError(502, 'Выбранная модель недоступна для ключа TokenGate')
+          throw upstreamFailure('MODEL_UNAVAILABLE')
         }
         return
       }
-      await (await request(`${endpoint}/models/${encodeURIComponent(model)}`, key, undefined, undefined, 8000)).body?.cancel()
+      await (await request(`${endpoint}/models/${encodeURIComponent(model)}`, key, undefined, undefined, { timeout: 8000 })).body?.cancel()
     },
     async embed(input, signal) {
       const result = await (await request(`${endpoint}/embeddings`, key, {
-        model: embeddingModel, input, dimensions: 256, encoding_format: 'float'
-      }, signal)).json()
-      if (result.model && result.model !== embeddingModel) {
-        throw aiError(502, 'Поставщик вернул другую модель эмбеддингов')
+        model: embeddingModel, input, dimensions: embeddingDimensions, encoding_format: 'float'
+      }, signal)).json().catch(() => null)
+      if (signal?.aborted) signal.throwIfAborted()
+      if (result?.model && result.model !== embeddingModel) throw upstreamFailure('EMBED_WRONG_MODEL')
+      if (!Array.isArray(result?.data) || result.data.length !== input.length ||
+          result.data.some(item => !Array.isArray(item?.embedding))) {
+        throw upstreamFailure('EMBED_INVALID_RESPONSE')
       }
-      return {
-        vectors: result.data.sort((a, b) => a.index - b.index).map(item => item.embedding),
-        usage: providerCost(result.usage, { inputRate: embedRate(), outputRate: 0 })
+      if (result.data.some(item => item.embedding.length !== embeddingDimensions)) {
+        throw upstreamFailure('EMBED_WRONG_DIMENSIONS')
       }
+      const rows = result.data.sort((a, b) => a.index - b.index)
+      if (rows.some((item, index) => item.index !== index || !item.embedding.every(Number.isFinite))) {
+        throw upstreamFailure('EMBED_INVALID_RESPONSE')
+      }
+      const usage = Number.isSafeInteger(result.usage?.prompt_tokens) && result.usage.prompt_tokens >= 0
+        ? providerCost(result.usage, { inputRate: embedRate(), outputRate: 0 })
+        : undefined
+      return { vectors: rows.map(item => item.embedding), usage }
     },
     async *stream(model, messages, signal) {
       const response = await request(`${endpoint}/chat/completions`, key, {
@@ -231,13 +270,13 @@ export function providerAdapter(id, { localOnly = false } = {}) {
   const provider = upstreamId()
   return {
     async check(model) {
-      await (await request(`${base}/check`, secret, { provider, model }, undefined, 8000)).body?.cancel()
+      await (await request(`${base}/check`, secret, { provider, model }, undefined, { worker: true, timeout: 8000 })).body?.cancel()
     },
     async embed(input, signal) {
-      return (await request(`${base}/embed`, secret, { provider, input }, signal)).json()
+      return (await request(`${base}/embed`, secret, { provider, input }, signal, { worker: true })).json()
     },
     async *stream(model, messages, signal) {
-      const response = await request(`${base}/chat`, secret, { provider, model: model.id, messages }, signal)
+      const response = await request(`${base}/chat`, secret, { provider, model: model.id, messages }, signal, { worker: true })
       let done = false
       for await (const line of readLines(response.body)) {
         const frame = JSON.parse(line)

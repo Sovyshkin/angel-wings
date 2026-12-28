@@ -246,6 +246,7 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
   const paths = []
   let unreachable = false
   let workerLimit
+  let workerError
   let expectedProvider = 'openai'
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.ok(url.startsWith('https://worker.example.test/ai/'), url)
@@ -256,6 +257,9 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
     if (unreachable) throw new Error('test connection refused')
     if (path === '/ai/check') return new Response(null, { status: 204 })
     if (path === '/ai/embed') {
+      if (workerError) return new Response('private upstream details', {
+        status: 502, headers: { 'X-AW-AI-Error-Code': workerError }
+      })
       if (workerLimit) return new Response('Too Many Requests', {
         status: 429, headers: workerLimit
       })
@@ -286,6 +290,14 @@ test('remote-only AI routes checks, embeddings and chat to the worker without fa
   workerLimit = null
   await providerAdapter('openai').check('gpt-5.6-luna')
   assert.deepEqual((await providerAdapter('openai').embed(['test'])).vectors, [vector])
+  workerError = 'UPSTREAM_HTTP_404'
+  await assert.rejects(providerAdapter('openai').embed(['test']), {
+    status: 502, message: 'TokenGate вернул HTTP 404 при запросе эмбеддингов (text-embedding-3-small)'
+  })
+  workerError = 'untrusted-response'
+  await assert.rejects(providerAdapter('openai').embed(['test']), {
+    status: 502, message: 'AI-воркер вернул HTTP 502'
+  })
 })
 
 test('TokenGate routes all upstream operations to its own host and key', async t => {
@@ -316,6 +328,7 @@ test('TokenGate routes all upstream operations to its own host and key', async t
 
   const paths = []
   let embedModel = 'text-embedding-3-small'
+  let embeddingResponse
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.ok(url.startsWith('https://tokengateai.ru/v1/'))
     assert.equal(options.headers.Authorization, 'Bearer ' + env.TOKENGATE_API_KEY)
@@ -327,6 +340,7 @@ test('TokenGate routes all upstream operations to its own host and key', async t
     if (path === '/v1/embeddings') {
       assert.equal(body.model, 'text-embedding-3-small')
       assert.equal(body.dimensions, 256)
+      if (embeddingResponse) return embeddingResponse
       return Response.json({
         model: embedModel, data: [{ index: 0, embedding: vector }], usage: { prompt_tokens: 4 }
       })
@@ -347,5 +361,14 @@ test('TokenGate routes all upstream operations to its own host and key', async t
   assert.deepEqual(paths, ['/v1/models', '/v1/embeddings', '/v1/chat/completions'])
   await assert.rejects(adapter.check('gpt-6.1-terra'), { status: 502 })
   embedModel = 'unexpected-model'
-  await assert.rejects(adapter.embed(['test']), { status: 502 })
+  await assert.rejects(adapter.embed(['test']), { status: 502, providerCode: 'EMBED_WRONG_MODEL' })
+
+  embeddingResponse = Response.json({ data: [{ index: 0, embedding: vector }] })
+  assert.deepEqual(await adapter.embed(['test']), { vectors: [vector], usage: undefined })
+  embeddingResponse = Response.json({ data: [{ index: 0, embedding: [1, 0] }] })
+  await assert.rejects(adapter.embed(['test']), { status: 502, providerCode: 'EMBED_WRONG_DIMENSIONS' })
+  embeddingResponse = new Response('private upstream details', { status: 404 })
+  await assert.rejects(adapter.embed(['test']), {
+    status: 502, message: 'TokenGate вернул HTTP 404 при запросе эмбеддингов (text-embedding-3-small)'
+  })
 })
