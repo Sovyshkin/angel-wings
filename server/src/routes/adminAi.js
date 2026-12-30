@@ -5,6 +5,7 @@ import { generateReply, messageResult } from '../ai/chat.js'
 import { documentsRoutes } from '../ai/documents.js'
 import { aiError, effectiveAiSettings, getModel, providerAdapter, providerChoices } from '../ai/providers.js'
 import { redactContactDetails } from '../ai/knowledge.js'
+import { createAssistantCartLink, listAssistantCards } from '../services/assistantCart.js'
 
 const db = new PrismaClient()
 const router = Router()
@@ -42,6 +43,20 @@ router.get('/config', route(async (req, res) => {
     })),
     status: checks.get(`${settings.provider}:${settings.model}`)?.result ?? null
   })
+}))
+
+router.get('/catalog-cards', route(async (req, res) => {
+  const rawIds = typeof req.query.ids === 'string' ? req.query.ids.split(',') : []
+  const ids = [...new Set(rawIds.map(Number))]
+  if (!ids.length || ids.length > 40 || ids.some(id => !Number.isSafeInteger(id) || id <= 0)) {
+    throw aiError(400, 'Проверьте список товаров')
+  }
+  res.json(await listAssistantCards(db, ids))
+}))
+
+router.post('/catalog-cards/:id/cart', route(async (req, res) => {
+  const url = await createAssistantCartLink(db, Number(req.params.id), req.body?.dosage ?? '')
+  res.json({ url })
 }))
 
 router.post('/check', route(async (req, res) => {

@@ -58,6 +58,9 @@
             <span class="ai-speaker">{{ message.role === 'user' ? 'Вы' : 'Angel Wings AI' }}</span>
             <p v-if="message.role === 'user'" class="ai-user-text">{{ message.text }}</p>
             <div v-else-if="message.text" class="ai-markdown" v-html="markdown.render(message.text)"></div>
+            <div v-if="message.role === 'assistant' && message.status === 'COMPLETE' && cardsFor(message).length" class="ai-product-cards">
+              <AiProductCard v-for="card in cardsFor(message)" :key="card.id" :card="card" />
+            </div>
             <p v-if="message.status === 'RUNNING'" class="ai-processing"><i></i>{{ message.text ? 'Формируется ответ…' : 'Проверяем источники…' }}</p>
             <p v-if="message.status === 'STOPPED' || message.status === 'ERROR'" class="ai-muted">{{ message.status === 'STOPPED' ? 'Генерация остановлена' : 'Генерация прервалась' }}</p>
             <div v-if="message.role === 'assistant' && message.status !== 'RUNNING'" class="ai-message-tools">
@@ -120,6 +123,7 @@ import MarkdownIt from 'markdown-it'
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useAuthStore } from '../store/auth'
 import AiKnowledge from '../components/ai/AiKnowledge.vue'
+import AiProductCard from '../components/ai/AiProductCard.vue'
 import './angelWingsAi.css'
 
 const endpoint = '/api/admin/ai'
@@ -166,11 +170,35 @@ const settings = reactive({ provider: 'openai', model: '', prompt: '', audience:
 const connection = ref(null)
 const transcript = ref(null)
 const composer = ref(null)
+const catalogCards = ref({})
 let followsTail = true
 let searchTimer
 let listRequest
 let streamRequest
 let disposed = false
+
+const productIdsFor = message => [...new Set((message.sources || [])
+  .map(source => source.catalogProductId || source.linkedProductId).filter(Number.isSafeInteger))]
+const cardsFor = message => productIdsFor(message).map(id => catalogCards.value[id]).filter(Boolean)
+const catalogKey = computed(() => [...new Set(messages.value.flatMap(productIdsFor))].sort((a, b) => a - b).join(','))
+watch(catalogKey, async (key, _, onCleanup) => {
+  catalogCards.value = {}
+  if (!key) return
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  const ids = key.split(',')
+  const batches = []
+  for (let index = 0; index < ids.length; index += 40) {
+    batches.push(axios.get(endpoint + '/catalog-cards', {
+      params: { ids: ids.slice(index, index + 40).join(',') }, signal: controller.signal
+    }))
+  }
+  const results = await Promise.allSettled(batches)
+  if (controller.signal.aborted) return
+  catalogCards.value = Object.fromEntries(results.flatMap(result =>
+    result.status === 'fulfilled' ? result.value.data.map(card => [card.id, card]) : []))
+  await scrollBottom()
+})
 
 const selectedProvider = computed(() => config.value?.providers.find(provider => provider.id === settings.provider))
 const dirty = computed(() => config.value && Object.keys(settings).some(key => settings[key] !== config.value.settings[key]))

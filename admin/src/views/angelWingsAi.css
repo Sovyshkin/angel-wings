@@ -34,6 +34,7 @@
 .ai-workspace .btn { font-size: .8rem; padding: .58rem .86rem; border-radius: .65rem; }
 .ai-workspace .input { min-inline-size: 0; width: 100%; font-size: .85rem; padding: .62rem .7rem; }
 .ai-workspace textarea { resize: vertical; }
+.ai-product-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .6rem; margin-top: .75rem; max-width: 660px; }
 .ai-error { padding: .65rem .8rem; border: 1px solid color-mix(in srgb, var(--danger) 58%, var(--border)); border-radius: .6rem; font-size: .84rem; margin-bottom: .65rem; }
 .ai-grid {
   display: grid;

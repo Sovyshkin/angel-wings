@@ -52,12 +52,14 @@
               <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
             </svg>
             <span class="nav-text">Заказы</span>
+            <span v-if="pendingOrdersCount" class="nav-badge" :aria-label="'Заказов в статусе «Ожидает»: ' + pendingOrdersCount">{{ pendingOrdersCount }}</span>
           </router-link>
           <router-link v-if="authStore.can('CONSULTATIONS')" to="/consultations" class="nav-item" @click="closeMobileMenu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v8a2.5 2.5 0 0 1-2.5 2.5H11L6 20v-4.1a2.5 2.5 0 0 1-2-2.4v-8Z"/><path d="M8 9h8M8 12h5"/>
             </svg>
             <span class="nav-text">Консультации</span>
+            <span v-if="newConsultationsCount" class="nav-badge" :aria-label="'Новых заявок на консультацию: ' + newConsultationsCount">{{ newConsultationsCount }}</span>
           </router-link>
           <router-link v-if="authStore.isAdmin || authStore.isObserver" to="/users" class="nav-item" @click="closeMobileMenu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -95,6 +97,7 @@
               <rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/><path d="M7 15h4"/>
             </svg>
             <span class="nav-text">Выплаты</span>
+            <span v-if="pendingPayoutsCount" class="nav-badge" :aria-label="'Нерассмотренных заявок на выплату: ' + pendingPayoutsCount">{{ pendingPayoutsCount }}</span>
           </router-link>
           <router-link v-if="authStore.can('DEALERS')" to="/dealers" class="nav-item" @click="closeMobileMenu">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -177,7 +180,7 @@
   </div>
 </template>
 <script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import axios from 'axios'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../store/auth'
@@ -194,12 +197,18 @@ const sidebarCollapsed = ref(storedCollapsed)
 const mobileMenuOpen = ref(false)
 const profileOpen = ref(false)
 const tooltip = ref({ text: '', x: 0, y: 0 })
-const pendingApplicationsCount = ref(0)
+const pendingPartnerApplications = ref(0)
+const newContactRequests = ref(0)
+const newConsultationsCount = ref(0)
+const pendingApplicationsCount = computed(() => pendingPartnerApplications.value + newContactRequests.value + newConsultationsCount.value)
+const pendingOrdersCount = ref(0)
+const pendingPayoutsCount = ref(0)
 const forumApplicationsCount = ref(0)
 const sidebarEl = ref(null)
 const mobileMenuButton = ref(null)
 const profileEl = ref(null)
-let forumCountTimer = null
+let menuCountTimer = null
+const menuCountRequests = new Map()
 let previousBodyOverflow = ''
 
 function toggleSidebar() {
@@ -246,50 +255,65 @@ function handleWindowKeydown(event) {
 function handleDocumentClick(event) {
   if (profileOpen.value && !profileEl.value?.contains(event.target)) profileOpen.value = false
 }
-async function fetchPendingApplicationsCount() {
-  if (!authStore.can('APPLICATIONS')) return
+async function fetchMenuCount(counter, url, field, params) {
+  menuCountRequests.get(counter)?.abort()
+  const controller = new AbortController()
+  menuCountRequests.set(counter, controller)
   try {
-    const [partnerResult, contactResult, consultationResult] = await Promise.allSettled([
-      axios.get('/api/admin/partner-applications', {
-        params: { status: 'PENDING', limit: 1 }
-      }),
-      axios.get('/api/admin/contact-requests', {
-        params: { status: 'NEW', limit: 1 }
-      }),
-      axios.get('/api/admin/consultations', {
-        params: { status: 'NEW', limit: 1 }
-      })
-    ])
-    const partnerCount = partnerResult.status === 'fulfilled' ? Number(partnerResult.value.data.pendingCount || 0) : 0
-    const contactCount = contactResult.status === 'fulfilled' ? Number(contactResult.value.data.newCount || 0) : 0
-    const consultationCount = consultationResult.status === 'fulfilled' ? Number(consultationResult.value.data.newCount || 0) : 0
-    pendingApplicationsCount.value = partnerCount + contactCount + consultationCount
+    const { data } = await axios.get(url, { params, signal: controller.signal })
+    if (!controller.signal.aborted) counter.value = Number(data[field] || 0)
   } catch (error) {
-    console.error('[ADMIN] failed to fetch applications count', error)
+    if (!controller.signal.aborted) console.error('[ADMIN] failed to fetch menu count', url, error)
+  } finally {
+    if (menuCountRequests.get(counter) === controller) menuCountRequests.delete(counter)
   }
 }
 
-async function fetchForumApplicationsCount() {
-  if (!authStore.can('FORUM')) return
-  try {
-    const { data } = await axios.get('/api/forum/admin/applications', { params: { limit: 1 } })
-    forumApplicationsCount.value = Number(data.newCount || 0)
-  } catch (error) {
-    console.error('[ADMIN] failed to fetch forum applications count', error)
+function fetchPendingOrdersCount() {
+  if (authStore.can('ORDERS')) {
+    fetchMenuCount(pendingOrdersCount, '/api/admin/orders/pending-count', 'pendingCount')
   }
+}
+
+function fetchNewConsultationsCount() {
+  if (authStore.can('CONSULTATIONS') || authStore.can('APPLICATIONS')) {
+    fetchMenuCount(newConsultationsCount, '/api/admin/consultations/new-count', 'newCount')
+  }
+}
+
+function fetchPendingPayoutsCount() {
+  if (authStore.can('PAYOUTS')) {
+    fetchMenuCount(pendingPayoutsCount, '/api/admin/partners/payments/pending-count', 'pendingCount')
+  }
+}
+
+function refreshMenuCounts() {
+  fetchPendingOrdersCount()
+  fetchNewConsultationsCount()
+  fetchPendingPayoutsCount()
+  if (authStore.can('APPLICATIONS')) {
+    fetchMenuCount(pendingPartnerApplications, '/api/admin/partner-applications', 'pendingCount', { status: 'PENDING', limit: 1 })
+    fetchMenuCount(newContactRequests, '/api/admin/contact-requests', 'newCount', { status: 'NEW', limit: 1 })
+  }
+  if (authStore.can('FORUM')) {
+    fetchMenuCount(forumApplicationsCount, '/api/forum/admin/applications', 'newCount', { limit: 1 })
+  }
+}
+
+function applyMenuCount(counter, value) {
+  if (value === undefined) return
+  menuCountRequests.get(counter)?.abort()
+  counter.value = Number(value || 0)
 }
 
 function handleForumApplicationsCount(event) {
-  forumApplicationsCount.value = Number(event?.detail?.newCount || 0)
+  applyMenuCount(forumApplicationsCount, event.detail?.newCount)
 }
 
-function handlePartnerApplicationsCount(event) {
-  pendingApplicationsCount.value = Number(
-    event?.detail?.totalCount ?? (
-        Number(event?.detail?.pendingCount || 0) + Number(event?.detail?.contactCount || 0)
-        + Number(event?.detail?.consultationCount || 0)
-    )
-  )
+function handlePartnerApplicationsCount({ detail }) {
+  applyMenuCount(pendingPartnerApplications, detail?.pendingCount)
+  applyMenuCount(newContactRequests, detail?.contactCount)
+  applyMenuCount(newConsultationsCount, detail?.consultationCount)
 }
 
 function logout() {
@@ -298,18 +322,24 @@ function logout() {
 }
 
 onMounted(() => {
-  fetchPendingApplicationsCount()
-  fetchForumApplicationsCount()
-  if (authStore.can('FORUM')) forumCountTimer = window.setInterval(fetchForumApplicationsCount, 60_000)
+  refreshMenuCounts()
+  menuCountTimer = window.setInterval(refreshMenuCounts, 60_000)
   window.addEventListener('partner-applications-count', handlePartnerApplicationsCount)
   window.addEventListener('forum-applications-count', handleForumApplicationsCount)
+  window.addEventListener('partner-payout-reviewed', fetchPendingPayoutsCount)
+  window.addEventListener('admin-orders-changed', fetchPendingOrdersCount)
+  window.addEventListener('admin-consultations-changed', fetchNewConsultationsCount)
   window.addEventListener('keydown', handleWindowKeydown)
   document.addEventListener('pointerdown', handleDocumentClick)
 })
 onBeforeUnmount(() => {
-  if (forumCountTimer) window.clearInterval(forumCountTimer)
+  if (menuCountTimer) window.clearInterval(menuCountTimer)
+  for (const controller of menuCountRequests.values()) controller.abort()
   window.removeEventListener('partner-applications-count', handlePartnerApplicationsCount)
   window.removeEventListener('forum-applications-count', handleForumApplicationsCount)
+  window.removeEventListener('partner-payout-reviewed', fetchPendingPayoutsCount)
+  window.removeEventListener('admin-orders-changed', fetchPendingOrdersCount)
+  window.removeEventListener('admin-consultations-changed', fetchNewConsultationsCount)
   window.removeEventListener('keydown', handleWindowKeydown)
   document.removeEventListener('pointerdown', handleDocumentClick)
   document.body.style.overflow = previousBodyOverflow
@@ -322,8 +352,7 @@ watch(() => route.fullPath, () => {
   closeMobileMenu()
   profileOpen.value = false
   tooltip.value.text = ''
-  fetchPendingApplicationsCount()
-  fetchForumApplicationsCount()
+  refreshMenuCounts()
 })
 </script>
 <style scoped>

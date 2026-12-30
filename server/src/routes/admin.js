@@ -1498,6 +1498,15 @@ router.get('/orders/:id/waybill', authenticate, requireAdmin, async (req, res, n
   }
 })
 
+router.get('/orders/pending-count', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const pendingCount = await prisma.order.count({ where: { status: 'PENDING' } })
+    res.set('Cache-Control', 'no-store').json({ pendingCount })
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.get('/orders', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const { status, favorites, limit = 50, offset = 0, q = '', dateFrom: requestedDateFrom, dateTo: requestedDateTo } = req.query

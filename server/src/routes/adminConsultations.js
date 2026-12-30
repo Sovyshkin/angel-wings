@@ -5,11 +5,21 @@ import { authenticate, requireAdmin } from '../middleware/auth.js'
 const router = Router()
 const prisma = new PrismaClient()
 const STATUSES = new Set(['PENDING_PAYMENT', 'NEW', 'IN_PROGRESS', 'DONE', 'CANCELLED'])
+const newConsultations = { status: 'NEW' }
 
 function cleanText(value, maxLength = 1500) {
   const text = String(value || '').trim()
   return text ? text.slice(0, maxLength) : null
 }
+
+router.get('/new-count', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const newCount = await prisma.consultationRequest.count({ where: newConsultations })
+    res.set('Cache-Control', 'no-store').json({ newCount })
+  } catch (error) {
+    next(error)
+  }
+})
 
 router.get('/', authenticate, requireAdmin, async (req, res, next) => {
   try {
@@ -24,7 +34,7 @@ router.get('/', authenticate, requireAdmin, async (req, res, next) => {
         skip: Math.max(0, parseInt(req.query?.offset, 10) || 0)
       }),
       prisma.consultationRequest.count({ where }),
-      prisma.consultationRequest.count({ where: { status: 'NEW' } })
+      prisma.consultationRequest.count({ where: newConsultations })
     ])
     res.json({ consultations, total, newCount })
   } catch (error) {

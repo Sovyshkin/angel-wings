@@ -4,6 +4,10 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <script>
+    if (location.pathname === '/cart/assistant' && location.hash.length > 1) {
+      window.__awAssistantCartTransfer = location.hash.slice(1)
+      history.replaceState(history.state, '', location.pathname + location.search)
+    }
     try {
       const savedSeason = localStorage.getItem('siteSeason')
       const season = savedSeason === 'winter' || savedSeason === 'default'

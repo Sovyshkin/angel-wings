@@ -307,6 +307,7 @@ async function updatePayoutStatus(status) {
       status,
       comment: adminComment.value
     })
+    window.dispatchEvent(new Event('partner-payout-reviewed'))
     closeModal()
     await fetchPayouts()
   } catch (e) {

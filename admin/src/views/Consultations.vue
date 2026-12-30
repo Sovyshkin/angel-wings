@@ -99,7 +99,12 @@ async function save(item) {
   savingId.value = item.id
   try {
     const { data } = await axios.patch(`/api/admin/consultations/${item.id}`, { status: statuses.value[item.id], adminNote: drafts.value[item.id] })
+    const wasNew = item.status === 'NEW'
     Object.assign(item, data.request)
+    if (wasNew !== (item.status === 'NEW')) {
+      newCount.value = Math.max(0, newCount.value + (wasNew ? -1 : 1))
+      window.dispatchEvent(new Event('admin-consultations-changed'))
+    }
   } finally {
     savingId.value = null
   }

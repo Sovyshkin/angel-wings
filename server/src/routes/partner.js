@@ -18,6 +18,7 @@ import { parseReportPeriod } from '../utils/reportPeriod.js'
 const router = Router()
 const prisma = new PrismaClient()
 const MANUAL_ORDER_FILL = 'FFFFF2CC'
+const PENDING_PAYOUT_STATUSES = ['PENDING', 'PAYOUT_REQUESTED']
 function highlightManualOrderRow(row, columns) {
   for (let column = 1; column <= columns; column++) {
     row.getCell(column).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: MANUAL_ORDER_FILL } }
@@ -405,6 +406,17 @@ router.get('/commissions', authenticate, requireAdmin, async (req, res, next) =>
   }
 })
 
+router.get('/payments/pending-count', authenticate, requireAdmin, async (req, res, next) => {
+  try {
+    const pendingCount = await prisma.partnerPayment.count({
+      where: { type: 'PAYOUT', status: { in: PENDING_PAYOUT_STATUSES } }
+    })
+    res.set('Cache-Control', 'no-store').json({ pendingCount })
+  } catch (error) {
+    next(error)
+  }
+})
+
 router.get('/payments', authenticate, requireAdmin, async (req, res, next) => {
   try {
     const { limit = 50, offset = 0, partnerId, status, type } = req.query
@@ -415,7 +427,7 @@ router.get('/payments', authenticate, requireAdmin, async (req, res, next) => {
     if (status) {
       const normalizedStatus = String(status).trim().toUpperCase()
       if (normalizedStatus === 'ACTIVE') {
-        where.status = { in: ['PENDING', 'PAYOUT_REQUESTED'] }
+        where.status = { in: PENDING_PAYOUT_STATUSES }
       } else if (normalizedStatus === 'COMPLETED') {
         where.status = { in: ['PAYOUT_APPROVED', 'PAYOUT_REJECTED', 'PAID'] }
       } else if (normalizedStatus !== 'ALL') {

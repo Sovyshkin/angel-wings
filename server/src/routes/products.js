@@ -9,9 +9,19 @@ import { isRecommendationAvailable, parseRecommendationIds, publicRecommendation
 import { normalizeSearchText, matchesAnySearchText, needsUnicodeSearch } from '../utils/searchText.js'
 import { recordPriceChange } from '../utils/productPriceHistory.js'
 import { checkoutOffers } from '../services/orderPromotions.js'
+import { resolveAssistantCartLink } from '../services/assistantCart.js'
 
 const router = Router()
 const prisma = new PrismaClient()
+
+router.post('/assistant-cart/resolve', async (req, res, next) => {
+  try {
+    res.set('Cache-Control', 'no-store').json(await resolveAssistantCartLink(prisma, req.body?.token))
+  } catch (error) {
+    if (error.status) return res.status(error.status).json({ error: error.message })
+    next(error)
+  }
+})
 
 router.get('/checkout-gift', async (req, res, next) => {
   try {

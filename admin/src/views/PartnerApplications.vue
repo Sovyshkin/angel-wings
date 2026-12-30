@@ -395,7 +395,7 @@ async function fetchApplications() {
     })
     applications.value = data.applications || []
     pendingCount.value = data.pendingCount || 0
-    dispatchRequestsCount()
+    dispatchRequestsCount({ pendingCount: pendingCount.value })
   } catch (e) {
     alert(e.response?.data?.error || 'Не удалось загрузить заявки')
   } finally {
@@ -416,7 +416,7 @@ async function fetchContactRequests() {
         contactNotes[request.id] = request.adminNote
       }
     })
-    dispatchRequestsCount()
+    dispatchRequestsCount({ contactCount: newContactCount.value })
   } catch (e) {
     alert(e.response?.data?.error || 'Не удалось загрузить обращения')
   } finally {
@@ -437,7 +437,7 @@ async function fetchConsultations() {
         consultationNotes[consultation.id] = consultation.adminNote
       }
     })
-    dispatchRequestsCount()
+    dispatchRequestsCount({ consultationCount: newConsultationCount.value })
   } catch (e) {
     alert(e.response?.data?.error || 'Не удалось загрузить экспресс-заявки')
   } finally {
@@ -445,15 +445,8 @@ async function fetchConsultations() {
   }
 }
 
-function dispatchRequestsCount() {
-  window.dispatchEvent(new CustomEvent('partner-applications-count', {
-    detail: {
-      pendingCount: pendingCount.value,
-      contactCount: newContactCount.value,
-      consultationCount: newConsultationCount.value,
-      totalCount: pendingCount.value + newContactCount.value + newConsultationCount.value
-    }
-  }))
+function dispatchRequestsCount(detail) {
+  window.dispatchEvent(new CustomEvent('partner-applications-count', { detail }))
 }
 
 function setRequestType(type) {

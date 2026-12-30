@@ -44,9 +44,11 @@ test('closed assistant: permissions, document review, streaming, history and bud
   const schema = execFileSync('npx', ['--no-install', 'prisma', 'migrate', 'diff', '--from-empty', '--to-schema-datamodel', 'prisma/schema.prisma', '--script'])
   execFileSync('sqlite3', [database], { input: schema })
   const { default: router } = await import('./adminAi.js')
+  const { default: products } = await import('./products.js')
   const db = new PrismaClient()
   const app = express()
   app.use('/ai', express.json(), router)
+  app.use('/products', express.json(), products)
   const server = await new Promise(resolve => {
     const listener = app.listen(0, '127.0.0.1', () => resolve(listener))
   })
@@ -92,6 +94,37 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.equal((await send('/documents', 'GET', undefined, observer)).status, 403)
   assert.equal((await send('/config', 'GET', undefined, staff)).status, 200)
   assert.equal((await (await send('/config')).json()).providers[0].configured, false)
+  const variantProduct = await db.product.create({ data: {
+    title: 'Товар с вариантами', slug: 'variants-only', description: 'test variants',
+    image: '/uploads/example.webp', price: 600, stock: 5, weight: 150,
+    specs: JSON.stringify({ dosages: [
+      { dosage: '30 мл', price: 650, quantity: 3, costPrice: 11 },
+      { dosage: '50 мл', price: 800, quantity: 0 }
+    ] })
+  } })
+  const cardsPath = '/catalog-cards?ids=' + variantProduct.id
+  const cartPath = '/catalog-cards/' + variantProduct.id + '/cart'
+  assert.equal((await send(cardsPath, 'GET', undefined, admin, false)).status, 403)
+  const [card] = await (await send(cardsPath)).json()
+  assert.equal(card.image, 'https://angel-wings.ru/uploads/example.webp')
+  assert.equal(card.variants[0].price, 650)
+  assert.equal(card.variants[1].inStock, false)
+  assert.doesNotMatch(JSON.stringify(card), /costPrice/)
+  assert.equal((await send(cartPath, 'POST', { dosage: '50 мл' })).status, 409)
+  const link = new URL((await (await send(cartPath, 'POST', { dosage: '30 мл' })).json()).url)
+  assert.equal(link.pathname, '/cart/assistant')
+  assert.equal(link.search, '')
+  const resolve = token => realFetch(`http://127.0.0.1:${server.address().port}/products/assistant-cart/resolve`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token })
+  })
+  const resolved = await resolve(link.hash.slice(1))
+  assert.equal(resolved.status, 200)
+  const { item } = await resolved.json()
+  assert.equal(item.selectedDosage, '30 мл')
+  assert.equal(item.price, 650)
+  assert.equal((await resolve('invalid')).status, 400)
+  await db.product.update({ where: { id: variantProduct.id }, data: { active: false } })
+  assert.equal((await resolve(link.hash.slice(1))).status, 404)
   const ownOrder = await db.order.create({ data: {
     userId: admin.id, total: 100, status: 'SHIPPED', paymentStatus: 'PAID',
     customerName: 'Private fixture', customerEmail: 'private@example.test', customerPhone: '+70000000000'
@@ -180,6 +213,9 @@ test('closed assistant: permissions, document review, streaming, history and bud
   assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /private catalog fixture|costPrice/)
   const followup = await (await send(catalogGeneration, 'POST', { text: 'А сколько стоит?' })).text()
   assert.match(followup, /catalogProductId/)
+  const productLink = await (await send(catalogGeneration, 'POST', { text: 'Дай ссылку на товар' })).text()
+  assert.match(productLink, /catalogProductId/)
+  assert.match(JSON.stringify(prompts.at(-1)), new RegExp(`https://angel-wings\\.ru/product/${product.id}`))
   const hidden = await (await send(catalogGeneration, 'POST', { text: 'Расскажи про Скрытый образец' })).text()
   assert.match(hidden, /нет достаточной информации/)
   assert.equal((await upload(Buffer.from('invalid'), 'invalid.pdf')).status, 400)

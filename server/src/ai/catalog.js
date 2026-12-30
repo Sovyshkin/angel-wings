@@ -14,6 +14,7 @@ const budgetPattern = /(?:^|\s)(до|бюджет(?:ом)?(?: до)?)\s+(\d+(?:[
 const offerPattern = /(?:^| )(?:акци|скид|бонус|подар|промокод|кешб|кэшб)/u
 const catalogPattern = /(?:^| )(?:каталог|категори|товар|ассортимент|подоб|выб(?:ор|ра|ер)|сравни|посовет|порекоменд|вариант|купить|ищу|недорог)/u
 const followupPattern = /^(?:а )?(?:сколько стоит|сколько будет с доставкой|какая цена|есть ли в наличии|что в описании|что дешевле|что лучше|чем отличаются|чем они отличаются|какие еще|что еще)(?: |$)/u
+export const asksForProductLink = question => /(?:^| )(?:ссылк[ауи]|страниц[ауе]|карточк[ауи]|где купить)(?: |$)/u.test(normalize(question))
 
 function findMatches(products, question) {
   const exact = products.filter(product => mentions(question, normalize(product.title)))
@@ -35,7 +36,8 @@ export async function findCatalogSources(db, question, previousQuestion, context
   const ordinal = /(?:^| )(перв[а-я]+|втор[а-я]+|трет[а-я]+|четверт[а-я]+)(?: |$)/u.exec(text)?.[1]
   const position = ordinal ? ['перв', 'втор', 'трет', 'четверт'].findIndex(prefix => ordinal.startsWith(prefix)) : -1
   const alternatives = /(?:^| )(?:аналог|замен|похож|дешев|альтернатив)/u.test(text)
-  const isFollowup = followupPattern.test(text) || position >= 0 || alternatives
+  const linkRequest = asksForProductLink(question)
+  const isFollowup = followupPattern.test(text) || position >= 0 || alternatives || linkRequest
   const wantsCatalog = catalogPattern.test(text) || (isFollowup && catalogPattern.test(previous))
   const budgetMatch = budgetPattern.exec(question)
   const budget = budgetMatch && (budgetMatch[3] || wantsCatalog || budgetMatch[1].startsWith('бюджет'))
@@ -58,7 +60,7 @@ export async function findCatalogSources(db, question, previousQuestion, context
   }
   if (!matches.length && isFollowup && remembered.length) matches = remembered
   if (!matches.length && isFollowup) matches = findMatches(products, previous)
-  const browse = (wantsCatalog && position < 0) || budget !== null
+  const browse = (wantsCatalog && position < 0 && !linkRequest) || budget !== null
   const withinBudget = product => budget === null || product.price <= budget
   let candidates = (matches.length ? matches : browse ? products : []).filter(withinBudget)
   if (matches.length && (alternatives || matches.every(product => product.stock <= 0))) {

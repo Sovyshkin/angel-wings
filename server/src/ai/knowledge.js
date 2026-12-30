@@ -176,6 +176,7 @@ export async function searchKnowledge(db, query, question, previousQuestion = ''
     results.push({
       ref: results.length + 1, title: row.version.document.title, product: row.title,
       version: row.version.number, versionId: row.version.id, fragment: row.position + 1,
+      linkedProductId: row.version.document.productId,
       text: row.text
     })
     if (results.length === 6) break

@@ -1501,6 +1501,7 @@ async function createManualOrder() {
     delete payload.partnerId
     if (manualDraft.value.partnerId) payload.partnerId = Number(manualDraft.value.partnerId)
     await axios.post(`${API_URL}/orders`, payload)
+    if (payload.status === 'PENDING') window.dispatchEvent(new Event('admin-orders-changed'))
     showManualOrder.value = false
     if (currentPage.value !== 1) currentPage.value = 1
     else await fetchOrders()
@@ -1636,6 +1637,9 @@ async function updateStatus(id, status, selectElement = null) {
     }
 
     await axios.put(`${API_URL}/orders/${id}/status`, { status, cancelReason })
+    if ((previousStatus === 'PENDING') !== (status === 'PENDING')) {
+      window.dispatchEvent(new Event('admin-orders-changed'))
+    }
     const order = orders.value.find(o => o.id === id)
     if (order) {
       order.status = status

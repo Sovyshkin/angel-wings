@@ -5,6 +5,7 @@ import axios from 'axios'
 
 const Catalog = () => import('../views/Catalog.vue')
 const Cart = () => import('../views/Cart.vue')
+const AssistantCart = () => import('../views/AssistantCart.vue')
 const ProductDetail = () => import('../views/ProductDetail.vue')
 const Auth = () => import('../views/Auth.vue')
 const Profile = () => import('../views/Profile.vue')
@@ -26,6 +27,7 @@ const routes = [
   { path: '/', name: 'Home', component: Home },
   { path: '/catalog', name: 'Catalog', component: Catalog },
   { path: '/cart', name: 'Cart', component: Cart },
+  { path: '/cart/assistant', name: 'AssistantCart', component: AssistantCart },
   { path: '/cart/pickup-points', name: 'CheckoutPickupPoints', component: Cart },
   { path: '/product/:id', name: 'ProductDetail', component: ProductDetail },
   { path: '/auth', name: 'Auth', component: Auth },
@@ -93,7 +95,7 @@ router.beforeEach(async (to, from, next) => {
 })
 
 router.afterEach((to, from, failure) => {
-  if (failure || !from.name || typeof window === 'undefined') return
+  if (failure || !from.name || to.name === 'AssistantCart' || typeof window === 'undefined') return
 
   const pageUrl = window.location.href
   const pagePath = to.fullPath
@@ -109,7 +111,7 @@ router.afterEach((to, from, failure) => {
   if (typeof window.ym === 'function') {
     window.ym(110967998, 'hit', pageUrl, {
       title: document.title,
-      referer: from.fullPath
+      referer: from.name === 'AssistantCart' ? from.path : from.fullPath
     })
   }
 })
